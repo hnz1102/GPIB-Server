@@ -389,6 +389,84 @@ fn inst_pump() {
     }
 }
 
+// ─── Oscilloscope page (browser /osc ⇄ oscope.rs, LAN) ───────────────────────
+
+static OSC_SENDERS: SenderList = Mutex::new(Vec::new());
+static OSC_FDS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Pending JSON messages (replies / state / errors), oldest first.
+static OSC_TEXT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+/// Last "state" message, replayed to newly connected pages.
+static OSC_LAST_STATE: Mutex<Option<String>> = Mutex::new(None);
+/// Latest trace frame per channel; older frames are dropped if the browser is slow.
+static OSC_FRAME: Mutex<[Option<Vec<u8>>; 8]> = Mutex::new([None, None, None, None, None, None, None, None]);
+
+pub fn osc_text(msg: &str) {
+    if msg.contains(r#""type":"state""#) {
+        *OSC_LAST_STATE.lock().unwrap() = Some(msg.to_string());
+    }
+    let mut q = OSC_TEXT.lock().unwrap();
+    if q.len() >= 32 {
+        q.pop_front();
+    }
+    q.push_back(msg.to_string());
+}
+
+pub fn osc_error(msg: &str) {
+    let m = msg.replace('\\', "\\\\").replace('"', "\\\"");
+    osc_text(&format!(r#"{{"type":"error","msg":"{}"}}"#, m));
+}
+
+/// One trace frame of source 1-8 (CH1-4, MATH1-4; see oscope.rs for the layout).
+pub fn osc_frame(ch: u8, data: Vec<u8>) {
+    if (1..=8).contains(&ch) {
+        OSC_FRAME.lock().unwrap()[(ch - 1) as usize] = Some(data);
+    }
+}
+
+pub fn osc_register_sender(fd: i32, sender: EspHttpWsDetachedSender) {
+    let mut fds = OSC_FDS.lock().unwrap();
+    if fds.contains(&fd) {
+        return;
+    }
+    fds.push(fd);
+    drop(fds);
+    OSC_SENDERS.lock().unwrap().push((fd, sender));
+    let last = OSC_LAST_STATE.lock().unwrap().clone();
+    if let Some(m) = last {
+        osc_text(&m);
+    }
+    info!("[WS] registered oscilloscope page fd={}", fd);
+}
+
+/// Remove an oscilloscope page; stops the capture when the last one leaves.
+pub fn osc_remove_sender(fd: i32) {
+    OSC_SENDERS.lock().unwrap().retain(|(f, _)| *f != fd);
+    let mut fds = OSC_FDS.lock().unwrap();
+    let had = fds.contains(&fd);
+    fds.retain(|f| *f != fd);
+    if had && fds.is_empty() {
+        info!("[WS] last oscilloscope page left — stopping capture");
+        crate::oscope::capture_stop();
+    }
+}
+
+pub fn osc_is_registered(fd: i32) -> bool {
+    OSC_FDS.lock().map(|f| f.contains(&fd)).unwrap_or(false)
+}
+
+fn osc_pump() {
+    let texts: Vec<String> = OSC_TEXT.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+    for t in texts {
+        broadcast(&OSC_SENDERS, &OSC_FDS, FrameType::Text(false), t.as_bytes());
+    }
+    let frames: Vec<Vec<u8>> = OSC_FRAME.lock()
+        .map(|mut f| f.iter_mut().filter_map(|x| x.take()).collect())
+        .unwrap_or_default();
+    for f in frames {
+        broadcast(&OSC_SENDERS, &OSC_FDS, FrameType::Binary(false), &f);
+    }
+}
+
 /// Background thread: interpreter output → browsers, browser input → interpreter.
 pub fn start_ws_sender_thread() {
     thread::Builder::new()
@@ -405,6 +483,7 @@ pub fn start_ws_sender_thread() {
             }
             spec_pump();
             inst_pump();
+            osc_pump();
             thread::sleep(Duration::from_millis(5));
         })
         .expect("spawn ws_sender thread");

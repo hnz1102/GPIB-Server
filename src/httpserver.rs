@@ -50,6 +50,17 @@ pub struct NvsConfig {
     pub sa_addr:       String,
     pub psu_addr:      String,
     pub dmm_addr:      String,
+    /// LAN oscilloscope (RIGOL MHO98, /osc): host name or IP address ("" = not set) and SCPI port.
+    pub osc_host:      String,
+    pub osc_port:      String,
+}
+
+/// Normalise a TCP port string (1-65535); anything else → `default`.
+pub fn norm_port(v: &str, default: &str) -> String {
+    match v.trim().parse::<u16>() {
+        Ok(p) if p > 0 => p.to_string(),
+        _ => default.to_string(),
+    }
 }
 
 /// Normalise a GPIB primary address string (0-30); anything else → `default`.
@@ -123,6 +134,8 @@ fn nvs_write_all(cfg: &NvsConfig) -> bool {
             ("sa_addr",       &cfg.sa_addr),
             ("psu_addr",      &cfg.psu_addr),
             ("dmm_addr",      &cfg.dmm_addr),
+            ("osc_host",      &cfg.osc_host),
+            ("osc_port",      &cfg.osc_port),
         ];
         let mut ok = true;
         for (key, val) in pairs {
@@ -249,6 +262,9 @@ pub fn load_config(defaults: NvsConfig) -> NvsConfig {
         sa_addr:       norm_addr(&or(nvs_read("sa_addr"),   &defaults.sa_addr),   &defaults.sa_addr),
         psu_addr:      norm_addr(&or(nvs_read("psu_addr"),  &defaults.psu_addr),  &defaults.psu_addr),
         dmm_addr:      norm_addr(&or(nvs_read("dmm_addr"),  &defaults.dmm_addr),  &defaults.dmm_addr),
+        // An empty NVS value is a valid choice ("not set"), so read it without fallback when present.
+        osc_host:      nvs_read("osc_host").filter(|h| crate::oscope::host_ok(h)).unwrap_or_else(|| defaults.osc_host.clone()),
+        osc_port:      norm_port(&or(nvs_read("osc_port"),  &defaults.osc_port),  &defaults.osc_port),
     }
 }
 
@@ -606,6 +622,19 @@ hr{{border:none;border-top:1px solid #1e3a5f;margin:10px 0}}
   <div style="font-size:.78em;color:#64748b;margin-top:6px" data-ja="計測器のアドレスは各ページの ADDR を変更したときにも保存されます。">Instrument addresses are also saved when you change ADDR on each page.</div>
 </div>
 
+<!-- LAN oscilloscope -->
+<div class="card">
+  <div class="section-title">&#x1F4C9; <span data-ja="オシロスコープ（LAN）">Oscilloscope (LAN)</span></div>
+  <div class="grid">
+    <div class="field"><label data-ja="ホスト / IP アドレス（RIGOL MHO98）">Host / IP address (RIGOL MHO98)</label>
+      <input type="text" name="osc_host" value="{osc_host}" maxlength="63" placeholder="192.168.0.164"
+        data-help="Address of the oscilloscope on the LAN. Empty = not used.&#10;Shown on the scope under Utility > IO > LAN." data-help-ja="LAN 上のオシロスコープのアドレス。空 = 使用しない。&#10;本体の Utility > IO > LAN で確認できます。"></div>
+    <div class="field"><label data-ja="SCPI ポート">SCPI port</label>
+      <input type="number" name="osc_port" value="{osc_port}" min="1" max="65535" required></div>
+  </div>
+  <div style="font-size:.78em;color:#64748b;margin-top:6px" data-ja="オシロスコープのページでアドレスを変更したときにも保存されます（すぐに反映）。">Also saved when you change the address on the oscilloscope page (applied at once).</div>
+</div>
+
 <!-- NTP Servers -->
 <div class="card">
   <div class="section-title">&#x1F552; <span data-ja="NTP サーバー">NTP Servers</span></div>
@@ -709,14 +738,16 @@ function resetDefaults() {{
         sa_addr       = esc(&cfg.sa_addr),
         psu_addr      = esc(&cfg.psu_addr),
         dmm_addr      = esc(&cfg.dmm_addr),
+        osc_host      = esc(&cfg.osc_host),
+        osc_port      = esc(&cfg.osc_port),
         version       = APP_VERSION,
     )
 }
 
 pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'static>> {
-    // 6 sessions: terminal + spectrum + power-supply WebSockets and page loads
-    // (httpd uses max_open_sockets + 3 lwIP sockets; LWIP_MAX_SOCKETS = 16).
-    let config = Configuration { max_open_sockets: 6, ..Default::default() };
+    // 7 sessions: terminal + spectrum + instrument + oscilloscope WebSockets and page loads
+    // (httpd uses max_open_sockets + 3 lwIP sockets; LWIP_MAX_SOCKETS = 20, see sdkconfig.defaults).
+    let config = Configuration { max_open_sockets: 7, ..Default::default() };
     let mut server = EspHttpServer::new(&config)?;
 
     // ── GET /login ──────────────────────────────────────────────────────────
@@ -777,12 +808,13 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
             request.into_response(302, Some("Found"), &[("Location", "/login")])?.write_all(b"")?;
             return Ok::<(), anyhow::Error>(());
         }
-        let (sa, psu, dmm) = {
+        let (sa, psu, dmm, osc) = {
             let c = state_menu.config.lock().unwrap();
-            (c.sa_addr.clone(), c.psu_addr.clone(), c.dmm_addr.clone())
+            (c.sa_addr.clone(), c.psu_addr.clone(), c.dmm_addr.clone(), c.osc_host.clone())
         };
         let html = with_session_js(&MENU_HTML.replace("{{VERSION}}", APP_VERSION)
-            .replace("{{SA_ADDR}}", &sa).replace("{{PSU_ADDR}}", &psu).replace("{{DMM_ADDR}}", &dmm));
+            .replace("{{SA_ADDR}}", &sa).replace("{{PSU_ADDR}}", &psu).replace("{{DMM_ADDR}}", &dmm)
+            .replace("{{OSC_HOST}}", &esc(&osc)));
         request.into_response(200, Some("OK"), &[("Content-Type", "text/html; charset=utf-8")])?
             .write_all(html.as_bytes())?;
         Ok::<(), anyhow::Error>(())
@@ -870,6 +902,15 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
         update_addr!(sa_addr,   "sa_addr");
         update_addr!(psu_addr,  "psu_addr");
         update_addr!(dmm_addr,  "dmm_addr");
+        if let Some(v) = form.get("osc_host") {
+            if crate::oscope::host_ok(v) {
+                cfg.osc_host = v.trim().to_string();
+            }
+        }
+        if let Some(v) = form.get("osc_port") {
+            cfg.osc_port = norm_port(v, &cfg.osc_port);
+        }
+        crate::oscope::set_target(&cfg.osc_host, cfg.osc_port.parse().unwrap_or(crate::oscope::DEFAULT_PORT));
 
         // Apply syslog hostname/app_name changes immediately (no reboot needed)
         if let Err(e) = crate::syslogger::update_logger_config(&cfg.syslog_host_name, &cfg.syslog_app_name) {
@@ -933,6 +974,48 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
         Ok::<(), anyhow::Error>(())
     })?;
 
+    // ── POST /api/osc_addr — save the oscilloscope address to NVS (requires auth)
+    // Body: host=<name or IP>&port=1..65535. Applied at once (reconnects).
+    let state_oa = state.clone();
+    server.fn_handler("/api/osc_addr", Method::Post, move |mut request| {
+        let cookie_hdr = request.header("Cookie").map(str::to_owned);
+        if !is_auth(cookie_hdr.as_deref(), &state_oa.session) {
+            request.into_status_response(401)?.write_all(b"Unauthorized")?;
+            return Ok::<(), anyhow::Error>(());
+        }
+        let len = (request.content_len().unwrap_or(0) as usize).min(256);
+        let mut buf = vec![0u8; len];
+        request.read_exact(&mut buf).unwrap_or(());
+        let form = parse_form(&String::from_utf8_lossy(&buf));
+        let host = form.get("host").map(|h| h.trim().to_string()).unwrap_or_default();
+        let port = form.get("port").map(|p| norm_port(p, "")).unwrap_or_default();
+        if !crate::oscope::host_ok(&host) || port.is_empty() {
+            request.into_status_response(400)?.write_all(b"Bad request")?;
+            return Ok::<(), anyhow::Error>(());
+        }
+        let ok = {
+            let mut cfg = state_oa.config.lock().unwrap();
+            let mut ok = true;
+            if cfg.osc_host != host {
+                cfg.osc_host = host.clone();
+                ok &= nvs_write_key("osc_host", &host);
+            }
+            if cfg.osc_port != port {
+                cfg.osc_port = port.clone();
+                ok &= nvs_write_key("osc_port", &port);
+            }
+            ok
+        };
+        crate::oscope::set_target(&host, port.parse().unwrap_or(crate::oscope::DEFAULT_PORT));
+        if ok {
+            info!("HTTP: osc_host = {}:{} saved to NVS", host, port);
+            request.into_ok_response()?.write_all(b"OK")?;
+        } else {
+            request.into_status_response(500)?.write_all(b"NVS write error")?;
+        }
+        Ok::<(), anyhow::Error>(())
+    })?;
+
     // ── GET /api/status — device/wifi/usb status (requires auth) ────────────
     let state_stat = state.clone();
     server.fn_handler("/api/status", Method::Get, move |request| {
@@ -946,7 +1029,7 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
         let rssi = *state_stat.status.rssi.lock().unwrap();
         let chip_temp = *state_stat.status.chip_temp.lock().unwrap();
         let json = format!(
-            r#"{{"ip":"{ip}","ssid":"{ssid}","rssi":{rssi},"chip_temp":{chip_temp:.1},"gpib_addr":{gpib_addr},"gpib_srq":{gpib_srq},"ssh_sessions":{ssh_sessions},"spectrum_running":{spec},"uptime_s":{uptime},"version":"{version}"}}"#,
+            r#"{{"ip":"{ip}","ssid":"{ssid}","rssi":{rssi},"chip_temp":{chip_temp:.1},"gpib_addr":{gpib_addr},"gpib_srq":{gpib_srq},"ssh_sessions":{ssh_sessions},"spectrum_running":{spec},"osc_running":{osc_run},"osc_connected":{osc_conn},"uptime_s":{uptime},"version":"{version}"}}"#,
             ip           = esc(&ip),
             ssid         = esc(&ssid),
             rssi         = rssi,
@@ -955,6 +1038,8 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
             gpib_srq     = crate::gpib::srq_asserted(),
             ssh_sessions = crate::bridge::active_ssh_sessions(),
             spec         = crate::gpib::scope_running(),
+            osc_run      = crate::oscope::running(),
+            osc_conn     = crate::oscope::connected(),
             uptime       = unsafe { esp_idf_svc::sys::esp_timer_get_time() } / 1_000_000,
             version      = APP_VERSION,
         );
@@ -1091,6 +1176,27 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
         let token = get_session_from_cookie_header(cookie_hdr.as_deref()).unwrap_or_default();
         let addr = state_dmm.config.lock().unwrap().dmm_addr.clone();
         let html = with_session_js(&DMM_HTML.replace("{{TOKEN}}", &token).replace("{{ADDR}}", &addr));
+        let headers = [("Content-Type", "text/html; charset=utf-8")];
+        request.into_response(200, Some("OK"), &headers)?
+            .write_all(html.as_bytes())?;
+        Ok::<(), anyhow::Error>(())
+    })?;
+
+    let state_osc = state.clone();
+    server.fn_handler("/osc", Method::Get, move |request| {
+        let cookie_hdr = request.header("Cookie").map(str::to_owned);
+        if !is_auth(cookie_hdr.as_deref(), &state_osc.session) {
+            request.into_response(302, Some("Found"), &[("Location", "/login")])?
+                .write_all(b"")?;
+            return Ok::<(), anyhow::Error>(());
+        }
+        let token = get_session_from_cookie_header(cookie_hdr.as_deref()).unwrap_or_default();
+        let (host, port) = {
+            let c = state_osc.config.lock().unwrap();
+            (c.osc_host.clone(), c.osc_port.clone())
+        };
+        let html = with_session_js(&OSC_HTML.replace("{{TOKEN}}", &token)
+            .replace("{{HOST}}", &esc(&host)).replace("{{PORT}}", &esc(&port)));
         let headers = [("Content-Type", "text/html; charset=utf-8")];
         request.into_response(200, Some("OK"), &headers)?
             .write_all(html.as_bytes())?;
@@ -1365,6 +1471,62 @@ pub fn start_http_server(state: ConfigState) -> anyhow::Result<EspHttpServer<'st
         Ok::<(), anyhow::Error>(())
     })?;
 
+    // ── WebSocket /ws/osc — LAN oscilloscope page (RIGOL MHO98) ─────────────
+    // Text (browser → ESP32): {"cmd":"start"|"stop"|"req","token":"…","chans":5,"fps":20,
+    //                          "id":"r1","q":":CHAN1:SCAL 0.5|:CHAN1:SCAL?"}
+    //   start: capture the sources in the bit mask (bit 0-3 = CH1-4, bit 4-7 = MATH1-4) at up to fps frames/s.
+    //   req:   '|'-separated items, each validated by oscope::validate_item, run in order.
+    // Text (ESP32 → browser): {"type":"osc"|"state"|"error",…}; binary: trace frames.
+    let state_osc_ws = state.clone();
+    server.ws_handler("/ws/osc", move |ws| {
+        if ws.is_new() {
+            return Ok::<(), anyhow::Error>(());
+        }
+        if ws.is_closed() {
+            crate::bridge::osc_remove_sender(ws.session());
+            return Ok::<(), anyhow::Error>(());
+        }
+        let (frame_type, len) = ws.recv(&mut [])?;
+        if len == 0 || len > 2048 {
+            return Ok(());
+        }
+        let mut buf = vec![0u8; len];
+        ws.recv(&mut buf)?;
+        if let embedded_svc::ws::FrameType::Text(_) = frame_type {
+            let msg = String::from_utf8_lossy(&buf).to_string();
+            if !ws_token_ok(&msg, &state_osc_ws.session) {
+                warn!("[WS] osc: invalid session token");
+                ws.send(embedded_svc::ws::FrameType::Text(false), WS_AUTH_ERROR.as_bytes())?;
+                return Ok(());
+            }
+            let fd = ws.session();
+            if !crate::bridge::osc_is_registered(fd) {
+                let sender = ws.create_detached_sender()?;
+                crate::bridge::osc_register_sender(fd, sender);
+            }
+            match json_str(&msg, "cmd").as_deref() {
+                Some("start") => {
+                    let chans = json_num(&msg, "chans").unwrap_or(1.0).clamp(0.0, 255.0) as u8;
+                    let fps = json_num(&msg, "fps").unwrap_or(20.0).clamp(1.0, 30.0) as u8;
+                    crate::oscope::capture_start(chans, fps);
+                }
+                Some("stop") => crate::oscope::capture_stop(),
+                Some("req") => {
+                    let q = json_str(&msg, "q").unwrap_or_default();
+                    let id = json_str(&msg, "id").unwrap_or_default();
+                    let items: Vec<&str> = q.split('|').map(str::trim).filter(|s| !s.is_empty()).collect();
+                    if let Err(e) = crate::oscope::request_queue(&items, &id) {
+                        warn!("[WS] osc request rejected '{}': {}", q, e);
+                        crate::bridge::osc_text(&format!(r#"{{"type":"osc","id":"{}","vals":{{}},"err":"{}: {}"}}"#,
+                            esc(&id), esc(&q).replace('\\', ""), e));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    })?;
+
     info!("HTTP config server started on port 80");
     Ok(server)
 }
@@ -1521,6 +1683,7 @@ const PSU_HTML: &str = include_str!("../static/psu.html");
 const DMM_HTML: &str = include_str!("../static/dmm.html");
 const MENU_HTML: &str = include_str!("../static/menu.html");
 const STATUS_HTML: &str = include_str!("../static/status.html");
+const OSC_HTML: &str = include_str!("../static/osc.html");
 
 // ─── WebSocket helpers ───────────────────────────────────────────────────────
 

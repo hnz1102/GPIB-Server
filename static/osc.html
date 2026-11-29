@@ -1,0 +1,1553 @@
+<!DOCTYPE html><html lang="ja"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-ja="オシロスコープ（LAN）">Oscilloscope (LAN)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111827;color:#e2e8f0;font-family:'Segoe UI',Arial,sans-serif;height:100vh;display:flex;flex-direction:column}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 14px;background:#1e2d45;border-bottom:1px solid #243b55}
+.toolbar h1{font-size:1em;color:#fde047;margin-right:auto;letter-spacing:.05em}
+.toolbar h1 small{color:#94a3b8;font-weight:400;margin-left:8px;font-size:.8em}
+label{font-size:.8em;color:#94a3b8;display:flex;align-items:center;gap:5px}
+input[type=text],input[type=number],select{padding:5px 6px;background:#0f172a;border:1px solid #2d4a6a;border-radius:6px;color:#e2e8f0;font-size:.9em}
+#host{width:130px;font-family:Consolas,monospace}#port{width:66px;font-family:Consolas,monospace}
+button,.btn{padding:6px 11px;border-radius:6px;border:1px solid #2d4a6a;background:#0f172a;color:#e2e8f0;font-size:.85em;cursor:pointer;text-decoration:none;font-weight:600;user-select:none}
+button:hover,.btn:hover{filter:brightness(1.25)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.4;cursor:default;filter:none}
+.status{font-size:.78em;padding:3px 10px;border-radius:12px;font-weight:700}
+.ok{background:#14532d;color:#4ade80}.off{background:#4c0519;color:#fb7185}.warn{background:#451a03;color:#fb923c}
+.info{display:flex;flex-wrap:wrap;gap:4px 18px;padding:5px 14px;font-size:.8em;color:#cbd5e1;background:#16213a;border-bottom:1px solid #243b55;font-family:Consolas,monospace}
+.info b{font-weight:600}
+#main{flex:1;display:flex;min-height:0}
+#left{flex:1;display:flex;flex-direction:column;min-width:0}
+#wrap{flex:1;position:relative;min-height:240px}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#fftwrap{height:34%;min-height:150px;position:relative;border-top:1px solid #243b55;display:none}
+#fft{position:absolute;inset:0;width:100%;height:100%}
+#msg{position:absolute;left:72px;top:18px;font-size:.8em;color:#fca5a5;background:rgba(17,24,39,.85);padding:2px 6px;border-radius:4px;pointer-events:none}
+#msg:empty{display:none}
+#meas{padding:6px 10px;background:#111a2b;border-top:1px solid #243b55;overflow-x:auto}
+#meas table{border-collapse:collapse;font-family:Consolas,monospace;font-size:.8em;font-variant-numeric:tabular-nums;width:100%;min-width:760px;table-layout:fixed}
+#meas th:first-child{width:52px}
+#meas th{color:#94a3b8;font-weight:600;font-family:'Segoe UI',Arial,sans-serif;text-align:right;padding:2px 8px;border-bottom:1px solid #2d4a6a;white-space:nowrap}
+#meas td{text-align:right;padding:2px 8px;white-space:pre;color:#cbd5e1;overflow:hidden}
+#meas td:first-child,#meas th:first-child{text-align:left}
+/* ── panel ── */
+#panel{width:min(880px,56vw);flex-shrink:0;background:#1a2438;border-left:1px solid #243b55;padding:8px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px}
+.cols3,.m3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:start}
+.m3>.kv,.m1>.kv{background:#111a2b;border:1px solid #1f3352;border-radius:7px;padding:7px}
+.m1{display:flex;flex-direction:column;gap:8px}
+.m1 .kv{grid-template-columns:8em minmax(0,1fr);gap:6px 10px}
+.m1 .seg button{font-size:.8em;padding:6px 8px}
+.m1 .num{max-width:420px}
+#m-pklist table{border-collapse:collapse;font-family:Consolas,monospace;font-size:.8em;min-width:300px}
+#m-pklist th{color:#94a3b8;font-weight:600;text-align:right;padding:2px 10px;border-bottom:1px solid #2d4a6a}
+#m-pklist td{color:#fde047;text-align:right;padding:1px 10px}
+#m-pklist tr:nth-child(even) td{background:rgba(30,45,69,.45)}
+.cols3 .card h2{color:#fde047;letter-spacing:.14em}
+.cols3 .kv,.m3 .kv{grid-template-columns:4.9em minmax(0,1fr);gap:6px}
+.cols3 .seg button,.m3 .seg button{font-size:.74em;padding:5px 1px}
+.cols3 .num button,.m3 .num button{padding:5px 6px}
+.fkeys{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.fkeys button{padding:8px 2px;font-size:.78em;letter-spacing:.04em;background:#24324a;position:relative}
+.fkeys button.sel{background:#1d4ed8;border-color:#60a5fa;color:#fff}
+.fkeys button.lit::after{content:'';position:absolute;top:3px;right:4px;width:7px;height:7px;border-radius:50%;background:#4ade80}
+#errbadge:not(:empty){position:absolute;top:-6px;right:-4px;background:#dc2626;color:#fff;border-radius:9px;font-size:.85em;padding:0 5px}
+.card.fmenu{display:none}
+.card.fmenu.show{display:flex}
+.ent{background:#0b1220;border:1px solid #2d4a6a;border-radius:8px;padding:5px 9px;min-height:52px}
+.en-top{display:flex;justify-content:space-between;gap:8px;font-size:.74em;color:#94a3b8;letter-spacing:.04em}
+#en-val{color:#7dd3fc;font-family:Consolas,monospace;font-size:1.25em}
+#en-inp{color:#fbbf24;font-family:Consolas,monospace;font-size:1.25em;min-height:1.3em;text-align:right}
+#en-inp:not(:empty)::after{content:'_';animation:blink 1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.kprow{display:flex;gap:8px;align-items:stretch}
+.kp{flex:1;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.kp button{padding:6px 0;font-size:.85em;background:#24324a}
+.kp button.u{background:#1e3a5f;color:#bae6fd}
+.kp button.a{background:#3b2a1a;color:#fed7aa}
+.kp .ent2{grid-column:1/-1;background:#166534;border-color:#4ade80}
+.jogw{width:96px;display:flex;flex-direction:column;align-items:center;gap:4px}
+#jog{width:92px;height:92px;cursor:grab;touch-action:none}
+#jog:active{cursor:grabbing}
+.jb{display:flex;gap:4px}.jb button{padding:3px 12px}
+input.act{outline:2px solid #f59e0b;outline-offset:1px}
+@media (max-width:1300px){#main{flex-direction:column}#panel{width:auto;border-left:none;border-top:1px solid #243b55;overflow:visible}#wrap{min-height:55vh}}
+.card{background:#141d2f;border:1px solid #243b55;border-radius:9px;padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.card h2{font-size:.7em;color:#94a3b8;letter-spacing:.1em;text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:8px}
+.card h2 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:600;color:#7dd3fc;font-family:Consolas,monospace;font-size:1.1em}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.kv{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:6px 8px;align-items:center}
+.kv>*{min-width:0}
+.kv .k{font-size:.78em;color:#cbd5e1}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{flex:1;min-width:0;padding:5px 3px;font-size:.78em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg button.sel{background:#1d4ed8;border-color:#60a5fa;color:#fff}
+.num{display:flex;gap:4px;align-items:center}
+.num input{flex:1;width:0;min-width:0;font-family:Consolas,monospace;text-align:right}
+.num button{padding:5px 8px;flex-shrink:0}
+.run{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.run button{padding:10px 4px;font-size:.9em}
+#b-run.on{background:#166534;border-color:#4ade80;color:#dcfce7}
+#b-run.stop{background:#991b1b;border-color:#f87171;color:#fee2e2}
+#b-sing.on{background:#78350f;border-color:#fbbf24}
+#tstat{font-family:Consolas,monospace;font-size:1.3em;font-weight:700;text-align:center;padding:4px;border-radius:6px;background:#0b1220;border:1px solid #2d4a6a}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.tab{border:1px solid #2d4a6a;border-radius:7px;padding:5px 6px;background:#0f172a;cursor:pointer;display:flex;flex-direction:column;gap:2px;user-select:none;position:relative}
+.tab b{font-size:.85em}
+.tab small{font-family:Consolas,monospace;font-size:.72em;color:#94a3b8}
+.tab.sel{box-shadow:0 0 0 2px currentColor inset}
+.tab .eye{position:absolute;top:4px;right:5px;width:14px;height:14px;border-radius:3px;border:1px solid currentColor;font-size:10px;line-height:12px;text-align:center}
+.tab.on .eye{background:currentColor}
+.tab:not(.on){opacity:.55}
+.hint{font-size:.72em;color:#64748b}
+#log{font-family:Consolas,monospace;font-size:.75em;color:#fca5a5;max-height:5.5em;overflow-y:auto;white-space:pre-wrap}
+#log:empty::before{content:'—';color:#475569}
+@media (max-width:760px){.top,.cols3,.m3{grid-template-columns:1fr}}
+</style></head><body>
+<div class="toolbar">
+  <h1>&#x1F4C9; <span data-ja="オシロスコープ（LAN）">Oscilloscope (LAN)</span><small id="idn">—</small></h1>
+  <label data-help="IP address (or host name) of the oscilloscope and its SCPI raw-socket port (RIGOL: 5555).&#10;Saved to NVS; the ESP32 reconnects at once." data-help-ja="オシロスコープの IP アドレス（またはホスト名）と SCPI ソケットのポート（RIGOL は 5555）。&#10;NVS に保存され、ESP32 はすぐに再接続します。">HOST <input id="host" type="text" value="{{HOST}}" placeholder="192.168.0.164" spellcheck="false"> : <input id="port" type="number" min="1" max="65535" value="{{PORT}}"></label>
+  <span id="conn" class="status off" data-ja="未接続">Disconnected</span>
+  <span id="lang-slot"></span>
+  <a href="/" class="btn" style="background:#374151;border-color:#4b5563" data-ja="&#x2190; メインメニュー">&#x2190; Main menu</a>
+</div>
+<div class="info" id="info">—</div>
+<div id="main">
+ <div id="left">
+  <div id="wrap"><canvas id="cv" data-help="Waveforms (vector drawing in the browser).&#10;Drag a channel marker (left edge) = offset, the T marker (right edge) = trigger level.&#10;Wheel = time/div, Shift+wheel = V/div of the selected channel.&#10;With cursors on, drag the dashed lines." data-help-ja="波形（ブラウザでベクター描画）。&#10;左端のチャンネルマーカーをドラッグ = オフセット、右端の T マーカー = トリガレベル。&#10;ホイール = 時間/div、Shift+ホイール = 選択チャンネルの V/div。&#10;カーソル表示中は破線をドラッグできます。"></canvas><div id="msg"></div></div>
+  <div id="fftwrap"><canvas id="fft"></canvas></div>
+  <div id="meas"><table><thead><tr><th></th><th>Vpp</th><th>Vmax</th><th>Vmin</th><th data-ja="平均">Mean</th><th>RMS</th><th data-ja="周波数">Freq</th><th data-ja="周期">Period</th><th data-ja="デューティ">+Duty</th><th data-ja="立上り">Rise</th><th data-ja="立下り">Fall</th></tr></thead><tbody id="mbody"></tbody></table>
+   <div class="hint" data-ja="測定値はブラウザで画面データ（1000 点）から計算しています。立上り・立下りの分解能は 1 点 = 時間/div ÷ 100 で、3 点未満は「≤」で表示します。">Measurements are computed in the browser from the screen data (1000 points). Rise / fall resolution is one point = time/div ÷ 100; below 3 points they are shown as "≤".</div></div>
+ </div>
+ <div id="panel">
+  <div class="top">
+  <section class="card" id="runcard">
+    <div id="tstat">—</div>
+    <div class="run">
+      <button id="b-run" data-help="RUN / STOP (:RUN, :STOP)." data-help-ja="RUN / STOP（:RUN、:STOP）。">RUN/STOP</button>
+      <button id="b-sing" data-help="Single acquisition (:SINGle)." data-help-ja="シングル取り込み（:SINGle）。">SINGLE</button>
+      <button id="b-force" data-help="Force a trigger (:TFORce)." data-help-ja="強制トリガ（:TFORce）。">FORCE</button>
+      <button id="b-auto" data-help="AUTO: let the oscilloscope set up the channels, timebase and trigger (:AUToset).&#10;This changes many settings." data-help-ja="AUTO: オシロスコープがチャンネル・時間軸・トリガを自動設定します（:AUToset）。&#10;多くの設定が変わります。">AUTO</button>
+      <button id="b-clear" data-help="Clear the waveforms on the oscilloscope (:CLEar) and the persistence here." data-help-ja="オシロスコープの波形（:CLEar）とこの画面の残光を消去します。" data-ja="消去">CLEAR</button>
+      <button id="b-cls" data-help="*CLS: clear the error queue." data-help-ja="*CLS: エラーキューを消去します。">*CLS</button>
+    </div>
+      <div class="fkeys" id="fkeys"><button data-f="math">MATH</button><button data-f="gen">GEN</button><button data-f="disp" data-ja="表示">DISPLAY</button><button data-f="save" data-ja="保存">SAVE</button><button data-f="err"><span data-ja="エラー">ERRORS</span><span id="errbadge"></span></button></div>
+  </section>
+  <section class="card" id="entry">
+    <div class="ent"><div class="en-top"><span id="en-name">—</span><span id="en-val"></span></div><div id="en-inp"></div></div>
+    <div class="kprow">
+      <div class="kp" id="kp">
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-u="1e9" class="u">G</button><button data-k="bs" class="a">&#x232B;</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-u="1e6" class="u">M</button><button data-k="clr" class="a">CLR</button>
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-u="1e3" class="u">k</button><button data-k="neg" class="a">&#xB1;</button>
+        <button data-k="0">0</button><button data-k=".">.</button><button data-u="1e-3" class="u">m</button><button data-u="1e-6" class="u">&#xB5;</button><button data-u="1e-9" class="u">n</button>
+        <button data-u="1" class="ent2">ENTER</button>
+      </div>
+      <div class="jogw"><canvas id="jog"></canvas><div class="jb"><button id="j-dn">&#x25C0;</button><button id="j-up">&#x25B6;</button></div></div>
+    </div>
+  </section>
+  </div>
+  <div class="cols3">
+  <section class="card">
+    <h2 data-ja="垂直（チャンネル）">Vertical</h2>
+    <div class="tabs" id="tabs"></div>
+    <div class="kv">
+      <div class="k">V/div</div><div class="num"><button id="vs-dn">&#x2212;</button><input id="vs" type="text"><button id="vs-up">+</button></div>
+      <div class="k" data-ja="オフセット">Offset</div><div class="num"><button id="of-dn">&#x2212;</button><input id="of" type="text"><button id="of-up">+</button><button id="of-0">0</button></div>
+      <div class="k" data-ja="結合">Coupling</div><div class="seg" id="s-coup"><button data-v="DC">DC</button><button data-v="AC">AC</button><button data-v="GND">GND</button></div>
+      <div class="k" data-ja="帯域制限">BW limit</div><div class="seg" id="s-bwl"><button data-v="OFF">OFF</button><button data-v="20M">20M</button><button data-v="250M">250M</button></div>
+      <div class="k" data-ja="プローブ">Probe</div><div class="row"><select id="probe"></select><span class="seg" id="s-imp" style="flex:1"><button data-v="OMEG">1 M&#x3A9;</button><button data-v="FIFT">50 &#x3A9;</button></span></div>
+      <div class="k" data-ja="反転">Invert</div><div class="seg" id="s-inv"><button data-v="0">OFF</button><button data-v="1">ON</button></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2 data-ja="水平・取り込み">Horizontal / Acquire</h2>
+    <div class="kv">
+      <div class="k" data-ja="時間/div">Time/div</div><div class="num"><button id="ts-dn">&#x2212;</button><input id="ts" type="text"><button id="ts-up">+</button></div>
+      <div class="k" data-ja="位置">Position</div><div class="num"><button id="tp-dn">&#x25C0;</button><input id="tp" type="text"><button id="tp-up">&#x25B6;</button><button id="tp-0">0</button></div>
+      <div class="k" data-ja="メモリ長">Memory</div><div class="row"><select id="mdep"></select><span class="hint" id="srate"></span></div>
+      <div class="k" data-ja="取り込み">Acquire</div><div class="seg" id="s-acq"><button data-v="NORM">Norm</button><button data-v="PEAK">Peak</button><button data-v="AVER">Avg</button><button data-v="HRES">HiRes</button></div>
+      <div class="k" data-ja="平均回数">Averages</div><div><select id="aver"></select></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2><span data-ja="トリガ">Trigger</span> <span class="r" id="tmode"></span></h2>
+    <div class="row" id="notedge" style="display:none"><span class="hint" style="flex:1" data-ja="エッジ以外のトリガは本体で設定してください。">Trigger types other than Edge are set on the instrument.</span><button id="b-edge" data-ja="エッジにする">Set Edge</button></div>
+    <div class="kv">
+      <div class="k" data-ja="スイープ">Sweep</div><div class="seg" id="s-swe"><button data-v="AUTO">Auto</button><button data-v="NORM">Norm</button><button data-v="SING">Single</button></div>
+      <div class="k" data-ja="ソース">Source</div><div class="seg" id="s-src"><button data-v="CHAN1">CH1</button><button data-v="CHAN2">CH2</button><button data-v="CHAN3">CH3</button><button data-v="CHAN4">CH4</button></div>
+      <div class="k" data-ja="スロープ">Slope</div><div class="seg" id="s-slop"><button data-v="POS" data-help="Rising edge" data-help-ja="立ち上がり">&#x2197;</button><button data-v="NEG" data-help="Falling edge" data-help-ja="立ち下がり">&#x2198;</button><button data-v="RFAL" data-help="Either edge" data-help-ja="両エッジ">&#x2195;</button></div>
+      <div class="k" data-ja="レベル">Level</div><div class="num"><button id="tl-dn">&#x2212;</button><input id="tl" type="text"><button id="tl-up">+</button><button id="tl-50" data-help="Set the level to the middle of the source waveform (computed in the browser)." data-help-ja="レベルをソース波形の中央に設定します（ブラウザで計算）。">50%</button></div>
+      <div class="k" data-ja="結合">Coupling</div><div class="seg" id="s-tcoup"><button data-v="DC">DC</button><button data-v="AC">AC</button><button data-v="LFR">LF</button><button data-v="HFR">HF</button></div>
+    </div>
+  </section>
+  </div>
+  <div id="fmenu">
+  <section class="card fmenu" id="mcard" data-f="math">
+    <h2><span data-ja="演算（MATH・FFT）">Math / FFT</span> <span class="r" id="mtitle"></span></h2>
+    <div class="tabs" id="mtabs"></div>
+    <div class="m1">
+     <div class="kv">
+      <div class="k" data-ja="演算">Operator</div><div><select id="m-op"></select></div>
+      <div class="k m-ab" data-ja="ソース A">Source A</div><div class="row m-ab"><select id="m-s1"></select><span class="m-b hint">B</span><select id="m-s2" class="m-b"></select></div>
+      <div class="k m-fs" data-ja="ソース">Source</div><div class="m-fs"><select id="m-fsrc"></select></div>
+      <div class="k m-lin">V/div</div><div class="num m-lin"><button id="m-vs-dn">&#x2212;</button><input id="m-vs" type="text"><button id="m-vs-up">+</button></div>
+      <div class="k m-lin" data-ja="オフセット">Offset</div><div class="num m-lin"><button id="m-of-dn">&#x2212;</button><input id="m-of" type="text"><button id="m-of-up">+</button><button id="m-of-0">0</button></div>
+      <div class="k m-lin" data-ja="反転">Invert</div><div class="seg m-lin" id="m-inv"><button data-v="0">OFF</button><button data-v="1">ON</button></div>
+      <div class="k m-flt" data-ja="カットオフ">Cutoff</div><div class="num m-flt"><input id="m-w1" type="text"><span class="m-w2 hint">&#x2013;</span><input id="m-w2" class="m-w2" type="text"></div>
+      <div class="k m-other"></div><div class="hint m-other" id="m-other"></div>
+     </div>
+     <div class="kv m-fft">
+      <div class="k m-fft" data-ja="窓関数">Window</div><div class="m-fft"><select id="m-win"><option value="RECT">Rectangle</option><option value="BLAC">Blackman</option><option value="HANN">Hanning</option><option value="HAMM">Hamming</option><option value="FLAT">Flat top</option><option value="TRI">Triangle</option></select></div>
+      <div class="k m-fft" data-ja="単位">Unit</div><div class="seg m-fft" id="m-unit"><button data-v="DB">dBV</button><button data-v="VRMS">Vrms</button></div>
+      <div class="k m-fft" data-ja="モード">Mode</div><div class="row m-fft"><span class="seg" id="m-mode" style="flex:1"><button data-v="NORM">Normal</button><button data-v="AVER">Avg</button><button data-v="MAXH">Max hold</button></span><input id="m-avc" type="number" min="2" max="1000" style="width:64px"></div>
+      <div class="k m-fft" data-ja="縦軸/div">Scale/div</div><div class="num m-fft"><button id="m-fs-dn">&#x2212;</button><input id="m-fscal" type="text"><button id="m-fs-up">+</button></div>
+      <div class="k m-fft" data-ja="オフセット">Offset</div><div class="num m-fft"><button id="m-fo-dn">&#x2212;</button><input id="m-foffs" type="text"><button id="m-fo-up">+</button></div>
+      <div class="k m-fft" data-ja="ピーク検索">Peak search</div><div class="seg m-fft" id="m-sear"><button data-v="0">Off</button><button data-v="1">On</button></div>
+      <div class="k m-pk" data-ja="ピーク数">Peaks</div><div class="row m-pk"><input id="m-pknum" type="number" min="1" max="15" style="width:70px"><span class="hint">1–15</span></div>
+      <div class="k m-pk" data-ja="しきい値">Threshold</div><div class="num m-pk"><input id="m-pkthr" type="text"></div>
+      <div class="k m-pk" data-ja="エクスカーション">Excursion</div><div class="num m-pk"><input id="m-pkexc" type="text"></div>
+      <div class="k m-pk" data-ja="並び順">Order</div><div class="seg m-pk" id="m-pkord"><button data-v="AMP" data-ja="レベル順">By level</button><button data-v="FREQ" data-ja="周波数順">By frequency</button></div>
+      <div class="k m-pk" data-ja="ピーク一覧">Peak list</div><div class="m-pk" id="m-pklist"></div>
+     </div>
+     <div class="kv m-fft">
+      <div class="k m-fft" data-ja="開始">Start</div><div class="num m-fft"><input id="m-fstart" type="text"></div>
+      <div class="k m-fft" data-ja="終了">Stop</div><div class="num m-fft"><input id="m-fstop" type="text"></div>
+      <div class="k m-fft" data-ja="中心">Center</div><div class="num m-fft"><input id="m-fcenter" type="text"></div>
+      <div class="k m-fft" data-ja="幅">Span</div><div class="num m-fft"><input id="m-fspan" type="text"><button id="m-ffull" data-ja="全域">Full</button></div>
+     </div>
+    </div>
+  </section>
+  <section class="card fmenu" id="gencard" data-f="gen">
+    <h2><span data-ja="信号発生器（GEN）">Generator (GEN)</span> <span class="r" id="gtitle"></span></h2>
+    <div class="m3">
+     <div class="kv">
+      <div class="k">GEN</div><div class="seg" id="g-sel"><button data-v="1">GEN1</button><button data-v="2">GEN2</button></div>
+      <div class="k" data-ja="出力">Output</div><div class="seg" id="g-out"><button data-v="0">OFF</button><button data-v="1">ON</button></div>
+      <div class="k" data-ja="波形">Waveform</div><div><select id="g-func"></select></div>
+      <div class="k" data-ja="出力インピーダンス">Impedance</div><div class="seg" id="g-imp"><button data-v="OMEG">HighZ</button><button data-v="FIFT">50 &#x3A9;</button></div>
+     </div>
+     <div class="kv">
+      <div class="k g-f" data-ja="周波数">Frequency</div><div class="num g-f"><input id="g-freq" type="text"></div>
+      <div class="k g-a" data-ja="振幅">Amplitude</div><div class="num g-a"><input id="g-ampl" type="text"></div>
+      <div class="k" data-ja="オフセット">Offset</div><div class="num"><input id="g-offs" type="text"></div>
+      <div class="k g-f" data-ja="位相">Phase</div><div class="num g-f"><input id="g-phas" type="text"></div>
+      <div class="k g-squ" data-ja="デューティ">Duty</div><div class="num g-squ"><input id="g-duty" type="text"></div>
+      <div class="k g-ramp" data-ja="対称性">Symmetry</div><div class="num g-ramp"><input id="g-symm" type="text"></div>
+     </div>
+     <div class="kv g-f">
+      <div class="k" data-ja="変調">Modulation</div><div class="seg" id="g-mod"><button data-v="0">OFF</button><button data-v="1">ON</button></div>
+      <div class="k g-m" data-ja="種類">Type</div><div class="seg g-m" id="g-mtyp"><button data-v="AM">AM</button><button data-v="FM">FM</button><button data-v="PM">PM</button></div>
+      <div class="k g-m" id="g-devk" data-ja="深さ">Depth</div><div class="num g-m"><input id="g-dev" type="text"></div>
+      <div class="k g-m" data-ja="変調周波数">Mod. freq</div><div class="num g-m"><input id="g-mfreq" type="text"></div>
+      <div class="k g-m" data-ja="変調波形">Mod. wave</div><div class="g-m"><select id="g-mfunc"><option value="SIN">Sine</option><option value="SQU">Square</option><option value="TRI">Triangle</option><option value="UPR">Up ramp</option><option value="DNR">Down ramp</option><option value="NOIS">Noise</option></select></div>
+     </div>
+    </div>
+  </section>
+  <section class="card fmenu" data-f="disp">
+    <h2 data-ja="表示・解析（ブラウザ）">Display / analysis (browser)</h2>
+    <div class="kv">
+      <div class="k" data-ja="残光">Persistence</div><div class="seg" id="s-pers"><button data-v="0">Off</button><button data-v="0.25" data-ja="短">Short</button><button data-v="0.06" data-ja="長">Long</button><button data-v="inf">&#x221E;</button></div>
+      <div class="k" data-ja="カーソル">Cursors</div><div class="seg" id="s-cur"><button data-v="off">Off</button><button data-v="x" data-help="Time cursors X1 / X2 (values of every channel at both cursors)." data-help-ja="時間カーソル X1 / X2（両カーソル位置の各チャンネルの値）。" data-ja="時間">Time</button><button data-v="y" data-help="Voltage cursors Y1 / Y2 on the selected channel." data-help-ja="選択チャンネルの電圧カーソル Y1 / Y2。" data-ja="電圧">Volt</button></div>
+      <div class="k" data-ja="更新">Update</div><div class="row"><select id="fps" data-help="Maximum frame rate requested from the ESP32.&#10;Each displayed channel costs about 30-55 ms per frame." data-help-ja="ESP32 に要求する最大フレームレート。&#10;表示中のチャンネル 1 本につき 1 フレーム約 30〜55 ms かかります。"><option value="5">5 fps</option><option value="10">10 fps</option><option value="20" selected>20 fps</option><option value="30">30 fps</option></select><span class="hint" id="rate"></span></div>
+    </div>
+  </section>
+  <section class="card fmenu" data-f="save">
+    <h2 data-ja="保存">Save</h2>
+    <div class="row">
+      <button id="b-csv" data-help="Waveforms on the screen as CSV: time and every displayed channel and math waveform; FFT results as a second table (frequency, level); the settings in # lines." data-help-ja="画面の波形を CSV で保存します：時刻と表示中の各チャンネル・演算波形、FFT 結果は 2 つ目の表（周波数・レベル）、# 行に設定値。">&#x2B07; CSV</button>
+      <button id="b-png" data-help="The graph (and the FFT pane) as shown, as PNG." data-help-ja="表示中のグラフ（と FFT 画面）を PNG で保存します。">&#x2B07; PNG</button>
+      <button id="b-rec" data-help="Record the measurements of every frame; press again to stop and download the CSV." data-help-ja="フレームごとの測定値を記録します。もう一度押すと停止して CSV をダウンロードします。">&#x25CF; <span data-ja="測定ログ">Log meas.</span></button>
+      <span class="hint" id="recinfo"></span>
+    </div>
+  </section>
+  <section class="card fmenu" data-f="err">
+    <h2 data-ja="エラー（SYST:ERR?）">Errors (SYST:ERR?)</h2>
+    <div id="log"></div>
+  </section>
+  </div>
+ </div>
+</div>
+<script>
+const TOKEN = '{{TOKEN}}';
+const $ = id => document.getElementById(id);
+const COL = [null, '#facc15', '#22d3ee', '#e879f9', '#3b82f6'];   // CH1 yellow, CH2 cyan, CH3 magenta, CH4 blue
+const st = {};             // query -> last reply
+const trc = {};            // ch -> trace {n, v, xinc, xorg, scale, offset, tscale, toff, seq, at}
+let ws = null, inflight = null, inflightAt = 0, reqNo = 0, pending = [], connected = false;
+let selCh = 1, lastStart = '', frames = 0, fpsT0 = Date.now(), fpsShown = 0;
+let curMode = 'off', curX = [0.3, 0.7], curY = [0.35, 0.65];
+let persist = '0', selMath = 1, selGen = 1, fnMenu = '';
+const TAB = Math.random().toString(36).slice(2, 7);
+
+try {
+  selCh = +(localStorage.getItem('oscSel') || 1) || 1;
+  persist = localStorage.getItem('oscPers') || '0';
+  curMode = localStorage.getItem('oscCur') || 'off';
+  selMath = +(localStorage.getItem('oscSelM') || 1) || 1;
+  selGen = +(localStorage.getItem('oscSelG') || 1) === 2 ? 2 : 1;
+  fnMenu = localStorage.getItem('oscFn') || '';
+  const f = localStorage.getItem('oscFps'); if (f) $('fps').value = f;
+} catch (e) {}
+
+// ── Settings that the page reads (rotated in the background) ────────────────
+const GLOBAL_Q = [':TRIG:MODE?', ':TRIG:SWE?', ':TRIG:COUP?', ':TRIG:EDGE:SOUR?', ':TRIG:EDGE:SLOP?', ':TRIG:EDGE:LEV?',
+  ':TIM:MAIN:SCAL?', ':TIM:MAIN:OFFS?', ':ACQ:SRAT?', ':ACQ:MDEP?', ':ACQ:TYPE?', ':ACQ:AVER?'];
+const chQ = n => [':CHAN' + n + ':DISP?', ':CHAN' + n + ':SCAL?', ':CHAN' + n + ':OFFS?', ':CHAN' + n + ':COUP?',
+  ':CHAN' + n + ':BWL?', ':CHAN' + n + ':PROB?', ':CHAN' + n + ':IMP?', ':CHAN' + n + ':INV?', ':CHAN' + n + ':UNIT?'];
+// math (MATH1-4 = trace / frame source 5-8)
+const MCOL = [null, '#a78bfa', '#fb923c', '#34d399', '#f472b6'];
+const M = m => ':MATH' + m;
+const mathBaseQ = m => [M(m) + ':DISP?', M(m) + ':OPER?'];
+const mathQ = m => [':SOUR1?', ':SOUR2?', ':SCAL?', ':OFFS?', ':INV?', ':FFT:SOUR?', ':FFT:WIND?', ':FFT:UNIT?', ':FFT:MODE?',
+  ':FFT:AVCN?', ':FFT:SCAL?', ':FFT:OFFS?', ':FFT:FREQ:STAR?', ':FFT:FREQ:END?', ':FFT:HCEN?', ':FFT:HSC?', ':FFT:SEAR:ENAB?', ':FFT:SEAR:NUM?', ':FFT:SEAR:THR?', ':FFT:SEAR:EXC?', ':FFT:SEAR:ORD?', ':FILT:W1?', ':FILT:W2?'].map(x => M(m) + x);
+// built-in generator GEN1/GEN2 (:SOURce1/2)
+const GN = g => ':SOUR' + g;
+const genQ = g => [':OUTP:STAT?', ':FUNC?', ':FREQ?', ':PHAS?', ':FUNC:RAMP:SYMM?', ':FUNC:SQU:DUTY?', ':VOLT:AMPL?', ':VOLT:OFFS?', ':IMP?',
+  ':MOD:STAT?', ':MOD:TYP?', ':MOD:AM:DEPT?', ':MOD:AM:INT:FREQ?', ':MOD:AM:INT:FUNC?', ':MOD:FM:DEV?', ':MOD:FM:INT:FREQ?', ':MOD:FM:INT:FUNC?',
+  ':MOD:PM:DEV?', ':MOD:PM:INT:FREQ?', ':MOD:PM:INT:FUNC?'].map(x => GN(g) + x);
+// generator details are read when the GEN menu is open (startup stays short)
+const ALL_Q = GLOBAL_Q.concat(chQ(1), chQ(2), chQ(3), chQ(4), [1, 2, 3, 4].flatMap(m => mathBaseQ(m).concat(mathQ(m))),
+  [':SOUR1:OUTP:STAT?', ':SOUR1:FUNC?', ':SOUR2:OUTP:STAT?', ':SOUR2:FUNC?']);
+// background rotation: the channels, on/off + operator of every math, the details of the shown ones
+function rotList() {
+  return GLOBAL_Q.concat(chQ(1), chQ(2), chQ(3), chQ(4), [1, 2, 3, 4].flatMap(m => mShown(m) ? mathBaseQ(m).concat(mathQ(m)) : mathBaseQ(m)),
+    fnMenu === 'gen' ? genQ(selGen) : [], [GN(1) + ':OUTP:STAT?', GN(2) + ':OUTP:STAT?']);
+}
+function mShown(m) { return st[':MATH' + m + ':DISP?'] === '1'; }
+function isFft(m) { return st[':MATH' + m + ':OPER?'] === 'FFT'; }
+function fftShown() { return [1, 2, 3, 4].some(m => mShown(m) && isFft(m)); }
+let rot = 0, lastRot = 0, lastStat = 0, lastErr = 0, lastPeak = 0, needAll = true;
+const guardNo = {};   // query -> request number of the last command that changed it
+
+// ── WebSocket ───────────────────────────────────────────────────────────────
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws/osc');
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { inflight = null; lastStart = ''; needAll = true; setConn('ws'); sendStart(true); };
+  ws.onclose = () => { setConn(sessionDead ? 'dead' : 'close'); connected = false; if (!sessionDead) setTimeout(connect, 2000); };
+  ws.onmessage = ev => {
+    try {
+      if (typeof ev.data === 'string') onText(JSON.parse(ev.data));
+      else onFrame(ev.data);
+    } catch (e) { pageErr('message', e); }
+  };
+}
+function wsSend(o) { if (ws && ws.readyState === WebSocket.OPEN) { o.token = TOKEN; ws.send(JSON.stringify(o)); } }
+function setConn(s) {
+  const m = {ws: [tr('Connecting…', '接続中…'), 'warn'], ok: [tr('Connected', '接続'), 'ok'],
+             nc: [tr('Scope not reachable', 'スコープに接続できません'), 'off'], close: [tr('WS disconnected', 'WS 未接続'), 'off'],
+             dead: [tr('Session expired', 'セッション無効'), 'off']}[s];
+  $('conn').textContent = m[0]; $('conn').className = 'status ' + m[1];
+}
+function chanMask() {
+  let m = 0;
+  for (let n = 1; n <= 4; n++) if (st[':CHAN' + n + ':DISP?'] === '1') m |= 1 << (n - 1);
+  for (let k = 1; k <= 4; k++) if (mShown(k)) m |= 1 << (k + 3);
+  return m;
+}
+function wantFps() { return /STOP/.test(st[':TRIG:STAT?'] || '') ? 2 : +$('fps').value; }
+function sendStart(force) {
+  const s = chanMask() + '/' + wantFps();
+  if (!force && s === lastStart) return;
+  lastStart = s;
+  wsSend({cmd: 'start', chans: chanMask(), fps: wantFps()});
+}
+
+// One request at a time: user commands first, then status / settings.
+function request() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (inflight && Date.now() - inflightAt < 8000) return;
+  const now = Date.now();
+  if (needAll) {    // every setting (49 queries: sent as two requests)
+    needAll = false;
+    for (const q of ['*IDN?'].concat(fnMenu === 'gen' ? genQ(selGen) : [], ALL_Q)) if (!pending.includes(q)) pending.push(q);
+  }
+  const items = pending.splice(0, 32);
+  if (now - lastStat >= 400 && items.length < 31) { items.push(':TRIG:STAT?'); lastStat = now; }
+  if (now - lastErr >= 2000 && items.length < 31) { items.push(':SYST:ERR?'); lastErr = now; }
+  if (now - lastRot >= 600 && items.length < 26) {
+    const rl = rotList();
+    for (let k = 0; k < 5; k++) { rot = rot % rl.length; items.push(rl[rot]); rot++; }
+    lastRot = now;
+  }
+  // FFT peak table of the selected math (scope peak search), about once a second
+  if (now - lastPeak >= 1000 && items.length < 31 && mShown(selMath) && isFft(selMath) && st[':MATH' + selMath + ':FFT:SEAR:ENAB?'] === '1') {
+    items.push(':MATH' + selMath + ':FFT:SEAR:RES?'); lastPeak = now;
+  }
+  if (!items.length) return;
+  inflight = 'r' + (++reqNo) + TAB; inflightAt = now;
+  // A request that carries a command makes older replies for the same settings stale:
+  // a background read already in flight must not overwrite what was just set.
+  if (items.some(it => !it.endsWith('?'))) for (const it of items) guardNo[it.endsWith('?') ? it : it.split(' ')[0] + '?'] = reqNo;
+  wsSend({cmd: 'req', id: inflight, q: items.join('|')});
+}
+setInterval(request, 50);
+// Queue commands (+ read-back queries). A pending command with the same header is replaced.
+function cmd(items, back) {
+  for (const it of items) {
+    const h = it.split(' ')[0];
+    const i = pending.findIndex(p => p.split(' ')[0] === h && !p.endsWith('?'));
+    if (i >= 0 && !it.endsWith('?')) pending[i] = it; else pending.push(it);
+  }
+  for (const q of back || []) if (!pending.includes(q)) pending.push(q);
+  request();
+}
+
+function onText(m) {
+  if (m.type === 'auth') { sessionExpired(); if (ws) ws.close(); return; }
+  if (m.type === 'state') {
+    connected = m.connected;
+    setConn(m.connected ? 'ok' : 'nc');
+    if (m.idn) showIdn(m.idn);
+    return;
+  }
+  if (m.type === 'error') { logErr(m.msg); return; }
+  if (m.type !== 'osc') return;
+  let chg = false;
+  const rno = m.id && m.id.endsWith(TAB) ? parseInt(m.id.slice(1), 10) : Infinity;
+  for (const k in m.vals) {
+    if (guardNo[k] && rno < guardNo[k]) continue;    // stale: sent before the last command for this setting
+    const v = String(m.vals[k]).trim(); if (st[k] !== v) chg = true; st[k] = v;
+  }
+  if (m.err) { logErr(m.err); if (/not connected|address not set/.test(m.err)) setConn('nc'); }
+  else if (Object.keys(m.vals).length) { connected = true; setConn('ok'); }
+  if ('*IDN?' in m.vals) showIdn(st['*IDN?']);
+  if (':SYST:ERR?' in m.vals) { const e = st[':SYST:ERR?']; if (e && !/^[+]?0\s*,/.test(e)) { logErr(e); lastErr = 0; } }
+  if (m.id === inflight) inflight = null;
+  if (chg) { renderPanel(); sendStart(false); }
+  renderStatus();
+}
+function showIdn(s) {
+  const p = s.split(',');
+  $('idn').textContent = p.length >= 2 ? p[0].replace('TECHNOLOGIES', '').trim() + ' ' + p[1].trim() + (p[3] ? '  fw ' + p[3].trim() : '') : s;
+}
+let errs = [];
+function logErr(s) {
+  if (!s) return;
+  errs.push(new Date().toLocaleTimeString() + '  ' + s);
+  if (errs.length > 30) errs.shift();
+  $('log').textContent = errs.join('\n'); $('log').scrollTop = 1e9;
+}
+
+// ── Frames ──────────────────────────────────────────────────────────────────
+function p4(x) { return Number(x.toPrecision(4)); }
+function onFrame(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength < 28 || dv.getUint8(0) !== 87) return;   // 'W'
+  const ch = dv.getUint8(1), n = dv.getUint16(2, true), seq = dv.getUint32(4, true);
+  const xinc = dv.getFloat32(8, true), xorg = dv.getFloat32(12, true);
+  const yinc = dv.getFloat32(16, true), yorg = dv.getFloat32(20, true), yref = dv.getFloat32(24, true);
+  if (!(yinc > 0) || !(xinc > 0) || ch < 1 || ch > 8) return;
+  const v = new Float32Array(n);
+  for (let i = 0; i < n; i++) v[i] = (dv.getUint16(28 + 2 * i, true) - yorg - yref) * yinc;
+  const t = {n, v, xinc, xorg, seq, at: Date.now(),
+             scale: p4(yinc * 7500), offset: p4(yorg * yinc), tscale: p4(xinc * 100), toff: 0};
+  { const o = xorg + 5 * xinc * 100; t.toff = Math.abs(o) < xinc * 1e-3 ? 0 : Number(o.toPrecision(6)); }
+  const old = trc[ch];
+  if (ch > 4) t.fft = isFft(ch - 4);   // FFT: x = FREQ:STARt … END, not time
+  if (ch <= 4 && old && (old.scale !== t.scale || old.offset !== t.offset || old.tscale !== t.tscale || Math.abs(old.toff - t.toff) > t.tscale * 1e-3)) clearPersist();
+  trc[ch] = t;
+  // a frame set is complete when the lowest displayed source arrives again
+  const mask = chanMask(), first = mask ? Math.log2(mask & -mask) + 1 : 0;
+  if (ch === first || !first) {
+    frames++;
+    addPersistFrame();
+    if (recOn) recFrame();
+    renderMeas();
+  }
+  dirty = true;
+}
+function firstShown() { for (let n = 1; n <= 4; n++) if (st[':CHAN' + n + ':DISP?'] === '1') return n; return 0; }
+function shown(n) { return st[':CHAN' + n + ':DISP?'] === '1'; }
+setInterval(() => {
+  const dt = (Date.now() - fpsT0) / 1000; fpsShown = frames / dt; frames = 0; fpsT0 = Date.now();
+  $('rate').textContent = fpsShown ? fpsShown.toFixed(1) + ' fps' : '';
+  // drop traces of channels that were switched off
+  for (let n = 1; n <= 8; n++) if (trc[n] && !(n <= 4 ? shown(n) : mShown(n - 4)) && Date.now() - trc[n].at > 1500) { delete trc[n]; dirty = true; }
+}, 1000);
+
+// ── Formatting ──────────────────────────────────────────────────────────────
+const PFX = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p']];
+function si(x, u, d) {
+  if (!isFinite(x)) return '—';
+  const a = Math.abs(x);
+  let p = PFX[3];
+  if (a > 0) for (const q of PFX) if (a >= q[0] * 0.9995) { p = q; break; }
+  if (a > 0 && a < 1e-12) p = PFX[PFX.length - 1];
+  return (x / p[0]).toPrecision(d || 4).replace(/\.?0+$/, m => m.includes('.') ? '' : m) + ' ' + p[1] + u;
+}
+// Fixed-width variant for the measurement table: sign, d significant digits
+// (trailing zeros kept), one prefix character — the text length never changes.
+function siFix(x, u, d) {
+  d = d || 4;
+  const w = d + 2;                            // sign + digits + decimal point
+  if (!isFinite(x)) return '—'.padStart(w) + '  ' + ' '.repeat(u.length);
+  const a = Math.abs(x);
+  let i = 3;                                  // index into PFX ('' = 1)
+  if (a >= 1e-12) { i = PFX.findIndex(q => a >= q[0]); if (i < 0) i = PFX.length - 1; } else x = 0;
+  let m = (Math.abs(x) / PFX[i][0]).toPrecision(d);
+  if (parseFloat(m) >= 1000 && i > 0) { i--; m = (Math.abs(x) / PFX[i][0]).toPrecision(d); }   // 999.96 → 1.000 k
+  if (!m.includes('.')) m += ' ';             // e.g. "908": keep the width without a dangling point
+  return ((x < 0 ? '-' : ' ') + m).padStart(w) + ' ' + (PFX[i][1] || ' ') + u;
+}
+function unitOf(n) { return {AMP: 'A', WATT: 'W', UNKN: 'U'}[st[':CHAN' + n + ':UNIT?']] || 'V'; }
+// "0.5", "500m", "500mV", "2u", "1e-3" → number
+function parseSI(s) {
+  s = String(s).trim().replace(/hz$/i, '').replace(/[VvAaSs]$/, '').replace('µ', 'u');
+  const m = s.match(/^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*([pnumkMG]?)$/);
+  if (!m) return NaN;
+  return parseFloat(m[1]) * ({p: 1e-12, n: 1e-9, u: 1e-6, m: 1e-3, '': 1, k: 1e3, M: 1e6, G: 1e9}[m[2]]);
+}
+function numArg(x) { return String(Number(x.toPrecision(6))); }
+// 1-2-5 sequence step
+function step125(x, dir) {
+  const e = Math.floor(Math.log10(x) + 1e-9), m = x / Math.pow(10, e);
+  const seq = [1, 2, 5, 10];
+  let i = seq.findIndex(s => m <= s * 1.0001 && m >= s * 0.9999);
+  if (i < 0) { i = seq.findIndex(s => s > m); return (dir > 0 ? seq[i] : seq[i - 1]) * Math.pow(10, e); }
+  return dir > 0 ? (i === 2 ? 10 : seq[i + 1]) * Math.pow(10, e) : (i === 0 ? 0.5 * Math.pow(10, e) : seq[i - 1] * Math.pow(10, e));
+}
+
+// ── Panel ───────────────────────────────────────────────────────────────────
+const PROBES = ['0.01', '0.1', '1', '10', '100', '1000'];
+for (const p of PROBES) { const o = document.createElement('option'); o.value = p; o.textContent = p + '×'; $('probe').appendChild(o); }
+for (const d of ['AUTO', '1k', '10k', '100k', '1M', '10M', '25M', '50M', '100M', '125M', '250M', '500M']) { const o = document.createElement('option'); o.value = d; o.textContent = d === 'AUTO' ? 'Auto' : d + 'pts'; $('mdep').appendChild(o); }
+for (let k = 1; k <= 16; k++) { const o = document.createElement('option'); o.value = String(1 << k); o.textContent = String(1 << k); $('aver').appendChild(o); }
+(function () {
+  for (let n = 1; n <= 4; n++) {
+    const d = document.createElement('div'); d.className = 'tab'; d.style.color = COL[n]; d.dataset.ch = n;
+    d.innerHTML = '<b>CH' + n + '</b><small id="tab' + n + '">—</small><span class="eye" data-help="Show / hide the channel (:CHANnel:DISPlay)" data-help-ja="チャンネルの表示 / 非表示（:CHANnel:DISPlay）"></span>';
+    d.onclick = ev => {
+      if (ev.target.classList.contains('eye')) { const on = shown(n); cmd([':CHAN' + n + ':DISP ' + (on ? 'OFF' : 'ON')], [':CHAN' + n + ':DISP?', ':CHAN' + n + ':SCAL?', ':CHAN' + n + ':OFFS?']); st[':CHAN' + n + ':DISP?'] = on ? '0' : '1'; renderPanel(); sendStart(false); return; }
+      selCh = n; try { localStorage.setItem('oscSel', n); } catch (e) {} renderPanel(); dirty = true;
+    };
+    $('tabs').appendChild(d);
+  }
+})();
+// The scope may answer a keyword in its long form (FIFTy for FIFT, HANNing for HANN): a reply matches a button whose value is its short form.
+function segMatch(bv, v) { if (v == null) return false; v = String(v).trim().toUpperCase(); return bv === v || (/^[A-Z]{3,}$/.test(bv) && /^[A-Z0-9]+$/.test(v) && v.startsWith(bv)); }
+function segSel(id, v) { document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('sel', segMatch(b.dataset.v, v))); }
+function segOn(id, fn) { document.querySelectorAll('#' + id + ' button').forEach(b => b.onclick = () => fn(b.dataset.v)); }
+const C = n => ':CHAN' + n;
+function chScale(n) { return trc[n] ? trc[n].scale : parseFloat(st[C(n) + ':SCAL?']); }
+function chOffset(n) { return trc[n] ? trc[n].offset : parseFloat(st[C(n) + ':OFFS?']); }
+function tScale() { const t = trc[firstShown()]; return t ? t.tscale : parseFloat(st[':TIM:MAIN:SCAL?']); }
+function tOff() { const t = trc[firstShown()]; return t ? t.toff : parseFloat(st[':TIM:MAIN:OFFS?']); }
+function trigSrc() { const m = (st[':TRIG:EDGE:SOUR?'] || '').match(/CHAN(\d)/); return m ? +m[1] : 0; }
+function isEdge() { return (st[':TRIG:MODE?'] || '') === 'EDGE'; }
+
+function renderPanel() {
+  for (let n = 1; n <= 4; n++) {
+    const tab = document.querySelector('.tab[data-ch="' + n + '"]');
+    tab.classList.toggle('on', shown(n)); tab.classList.toggle('sel', n === selCh);
+    const sc = parseFloat(st[C(n) + ':SCAL?']);
+    $('tab' + n).textContent = isFinite(sc) ? si(sc, unitOf(n), 3).replace(' ', '') + '/' : '—';
+  }
+  const n = selCh, u = unitOf(n);
+  if (!editing('vs')) $('vs').value = si(parseFloat(st[C(n) + ':SCAL?']), u + '/div', 4);
+  if (!editing('of')) $('of').value = si(parseFloat(st[C(n) + ':OFFS?']), u, 4);
+  segSel('s-coup', st[C(n) + ':COUP?']); segSel('s-bwl', st[C(n) + ':BWL?']);
+  segSel('s-imp', st[C(n) + ':IMP?']); segSel('s-inv', st[C(n) + ':INV?']);
+  const pr = parseFloat(st[C(n) + ':PROB?']);
+  if (isFinite(pr)) { const v = String(Number(pr.toPrecision(4))); if (![...$('probe').options].some(o => o.value === v)) { const o = document.createElement('option'); o.value = v; o.textContent = v + '×'; $('probe').appendChild(o); } $('probe').value = v; }
+  if (!editing('ts')) $('ts').value = si(parseFloat(st[':TIM:MAIN:SCAL?']), 's/div', 4);
+  if (!editing('tp')) $('tp').value = si(parseFloat(st[':TIM:MAIN:OFFS?']), 's', 4);
+  const md = parseFloat(st[':ACQ:MDEP?']);
+  if (isFinite(md)) { const lab = md >= 1e6 ? md / 1e6 + 'M' : md >= 1e3 ? md / 1e3 + 'k' : String(md); if ([...$('mdep').options].some(o => o.value === lab)) $('mdep').value = lab; }
+  $('srate').textContent = st[':ACQ:SRAT?'] ? si(parseFloat(st[':ACQ:SRAT?']), 'Sa/s', 4) : '';
+  segSel('s-acq', st[':ACQ:TYPE?']);
+  if (st[':ACQ:AVER?']) $('aver').value = st[':ACQ:AVER?'];
+  $('aver').disabled = st[':ACQ:TYPE?'] !== 'AVER';
+  $('tmode').textContent = st[':TRIG:MODE?'] || '';
+  $('notedge').style.display = st[':TRIG:MODE?'] && !isEdge() ? 'flex' : 'none';
+  segSel('s-swe', st[':TRIG:SWE?']); segSel('s-src', st[':TRIG:EDGE:SOUR?']); segSel('s-slop', st[':TRIG:EDGE:SLOP?']);
+  segSel('s-tcoup', st[':TRIG:COUP?']);
+  const ts = trigSrc();
+  if (!editing('tl')) $('tl').value = si(parseFloat(st[':TRIG:EDGE:LEV?']), ts ? unitOf(ts) : 'V', 4);
+  segSel('s-pers', persist); segSel('s-cur', curMode);
+  renderMath(); renderGen(); renderFn(); renderEntry();
+}
+function renderStatus() {
+  const s = st[':TRIG:STAT?'] || '—';
+  const tsEl = $('tstat'); tsEl.textContent = s;
+  tsEl.style.color = {TD: '#4ade80', RUN: '#4ade80', AUTO: '#4ade80', WAIT: '#fbbf24', STOP: '#f87171'}[s] || '#e2e8f0';
+  const stop = s === 'STOP';
+  $('b-run').textContent = stop ? 'STOP' : 'RUN'; $('b-run').className = stop ? 'stop' : 'on';
+  $('b-sing').classList.toggle('on', st[':TRIG:SWE?'] === 'SING' && !stop);
+  sendStart(false);
+  const parts = [];
+  for (let n = 1; n <= 4; n++) if (shown(n)) {
+    parts.push('<b style="color:' + COL[n] + '">CH' + n + '</b> ' + si(chScale(n), unitOf(n), 3) + '/ ' + (st[C(n) + ':COUP?'] || '') + ' ' +
+      (st[C(n) + ':PROB?'] ? Number(parseFloat(st[C(n) + ':PROB?']).toPrecision(4)) + '×' : '') + (st[C(n) + ':BWL?'] && st[C(n) + ':BWL?'] !== 'OFF' ? ' BW' + st[C(n) + ':BWL?'] : ''));
+  }
+  for (let m = 1; m <= 4; m++) if (mShown(m) && st[M(m) + ':OPER?']) parts.push('<b style="color:' + MCOL[m] + '">M' + m + '</b> ' + mathLabel(m) +
+    (isFft(m) ? ' ' + si(fftSpan(m)[0], 'Hz', 3) + '–' + si(fftSpan(m)[1], 'Hz', 3) : ''));
+  for (let g = 1; g <= 2; g++) if (st[GN(g) + ':OUTP:STAT?'] === '1') parts.push('<b style="color:#4ade80">GEN' + g + '</b> ' + (st[GN(g) + ':FUNC?'] || '') + ' ' +
+    si(parseFloat(st[GN(g) + ':FREQ?']), 'Hz', 4) + ' ' + si(parseFloat(st[GN(g) + ':VOLT:AMPL?']), 'Vpp', 3));
+  parts.push('<b style="color:#fb923c">H</b> ' + si(tScale(), 's', 3) + '/  ' + si(tOff(), 's', 3));
+  if (st[':ACQ:SRAT?']) parts.push(si(parseFloat(st[':ACQ:SRAT?']), 'Sa/s', 3) + ' ' + (st[':ACQ:MDEP?'] ? si(parseFloat(st[':ACQ:MDEP?']), 'pts', 3) : '') + ' ' + (st[':ACQ:TYPE?'] || ''));
+  const ts = trigSrc();
+  if (st[':TRIG:MODE?']) parts.push('<b style="color:#fb923c">T</b> ' + (isEdge() ? (ts ? 'CH' + ts : '') + ' ' + ({POS: '↗', NEG: '↘', RFAL: '↕'}[st[':TRIG:EDGE:SLOP?']] || '') + ' ' + si(parseFloat(st[':TRIG:EDGE:LEV?']), ts ? unitOf(ts) : 'V', 4) : st[':TRIG:MODE?']) + ' ' + (st[':TRIG:SWE?'] || ''));
+  $('info').innerHTML = parts.join('&nbsp;&nbsp;&nbsp;');
+}
+
+// controls
+$('b-run').onclick = () => { const stop = st[':TRIG:STAT?'] === 'STOP'; cmd([stop ? ':RUN' : ':STOP'], [':TRIG:STAT?']); };
+$('b-sing').onclick = () => cmd([':SING'], [':TRIG:STAT?', ':TRIG:SWE?']);
+$('b-force').onclick = () => cmd([':TFOR'], [':TRIG:STAT?']);
+$('b-auto').onclick = () => { if (confirm(tr('Run AUTO (autoset)? This changes the channel, timebase and trigger settings.', 'AUTO（オートセット）を実行しますか？ チャンネル・時間軸・トリガの設定が変わります。'))) { cmd([':AUT'], []); setTimeout(() => { needAll = true; }, 2500); } };
+$('b-clear').onclick = () => { cmd([':CLE'], []); clearPersist(); };
+$('b-cls').onclick = () => { cmd(['*CLS'], []); errs = []; $('log').textContent = ''; };
+$('b-edge').onclick = () => cmd([':TRIG:MODE EDGE'], [':TRIG:MODE?', ':TRIG:EDGE:SOUR?', ':TRIG:EDGE:SLOP?', ':TRIG:EDGE:LEV?']);
+function setScale(n, x) { if (x > 0) cmd([C(n) + ':SCAL ' + numArg(x)], [C(n) + ':SCAL?', C(n) + ':OFFS?', ':TRIG:EDGE:LEV?']); }
+function setOffset(n, x) { if (isFinite(x)) cmd([C(n) + ':OFFS ' + numArg(x)], [C(n) + ':OFFS?']); }
+function setTScale(x) { if (x > 0) cmd([':TIM:MAIN:SCAL ' + numArg(x)], [':TIM:MAIN:SCAL?', ':TIM:MAIN:OFFS?', ':ACQ:SRAT?', ':ACQ:MDEP?']); }
+function setTOff(x) { if (isFinite(x)) cmd([':TIM:MAIN:OFFS ' + numArg(x)], [':TIM:MAIN:OFFS?']); }
+function setLevel(x) { if (isFinite(x)) cmd([':TRIG:EDGE:LEV ' + numArg(x)], [':TRIG:EDGE:LEV?']); }
+$('vs-dn').onclick = () => setScale(selCh, step125(parseFloat(st[C(selCh) + ':SCAL?']), -1));
+$('vs-up').onclick = () => setScale(selCh, step125(parseFloat(st[C(selCh) + ':SCAL?']), +1));
+$('of-dn').onclick = () => setOffset(selCh, parseFloat(st[C(selCh) + ':OFFS?']) - chScale(selCh) * 0.2);
+$('of-up').onclick = () => setOffset(selCh, parseFloat(st[C(selCh) + ':OFFS?']) + chScale(selCh) * 0.2);
+$('of-0').onclick = () => setOffset(selCh, 0);
+$('ts-dn').onclick = () => setTScale(step125(parseFloat(st[':TIM:MAIN:SCAL?']), -1));
+$('ts-up').onclick = () => setTScale(step125(parseFloat(st[':TIM:MAIN:SCAL?']), +1));
+$('tp-dn').onclick = () => setTOff(parseFloat(st[':TIM:MAIN:OFFS?']) - tScale());
+$('tp-up').onclick = () => setTOff(parseFloat(st[':TIM:MAIN:OFFS?']) + tScale());
+$('tp-0').onclick = () => setTOff(0);
+$('tl-dn').onclick = () => { const s = trigSrc(); setLevel(parseFloat(st[':TRIG:EDGE:LEV?']) - (s ? chScale(s) : 0.1) * 0.2); };
+$('tl-up').onclick = () => { const s = trigSrc(); setLevel(parseFloat(st[':TRIG:EDGE:LEV?']) + (s ? chScale(s) : 0.1) * 0.2); };
+$('tl-50').onclick = () => {
+  const t = trc[trigSrc()];
+  if (!t) { logErr(tr('No waveform of the trigger source', 'トリガソースの波形がありません')); return; }
+  let mx = -Infinity, mn = Infinity; for (const x of t.v) { if (x > mx) mx = x; if (x < mn) mn = x; }
+  setLevel((mx + mn) / 2);
+};
+function onEnter(id, fn) { $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === 'Escape') delete $(id).dataset.edit; if (ev.key === 'Enter') { const x = parseSI($(id).value); if (isFinite(x)) fn(x); else logErr(tr('Invalid value: ', '値が正しくありません: ') + $(id).value); $(id).blur(); } if (ev.key === 'Escape') { $(id).blur(); renderPanel(); } }); $(id).addEventListener('blur', () => { delete $(id).dataset.edit; setTimeout(renderPanel, 50); }); }
+// A field counts as being edited from the first typed character until Enter / Esc / blur;
+// only then is it kept from being refreshed (keypad and jog entries leave it refreshable).
+function editing(id) { const e = $(id); return !!e && e.dataset.edit === '1'; }
+document.addEventListener('input', ev => { if (ev.target.matches && ev.target.matches('#panel input[type=text], #panel input[type=number]')) ev.target.dataset.edit = '1'; });
+onEnter('vs', x => setScale(selCh, x)); onEnter('of', x => setOffset(selCh, x));
+onEnter('ts', setTScale); onEnter('tp', setTOff); onEnter('tl', setLevel);
+segOn('s-coup', v => cmd([C(selCh) + ':COUP ' + v], [C(selCh) + ':COUP?']));
+segOn('s-bwl', v => cmd([C(selCh) + ':BWL ' + v], [C(selCh) + ':BWL?']));
+segOn('s-imp', v => { if (v === 'FIFT' && !confirm(tr('Set 50 Ω input? Do not apply more than 5 Vrms.', '50 Ω 入力にしますか？ 5 Vrms を超える電圧を加えないでください。'))) return; cmd([C(selCh) + ':IMP ' + v], [C(selCh) + ':IMP?', C(selCh) + ':SCAL?', C(selCh) + ':OFFS?']); });
+segOn('s-inv', v => cmd([C(selCh) + ':INV ' + (v === '1' ? 'ON' : 'OFF')], [C(selCh) + ':INV?']));
+$('probe').onchange = () => cmd([C(selCh) + ':PROB ' + $('probe').value], [C(selCh) + ':PROB?', C(selCh) + ':SCAL?', C(selCh) + ':OFFS?', ':TRIG:EDGE:LEV?']);
+$('mdep').onchange = () => cmd([':ACQ:MDEP ' + $('mdep').value], [':ACQ:MDEP?', ':ACQ:SRAT?']);
+segOn('s-acq', v => cmd([':ACQ:TYPE ' + v], [':ACQ:TYPE?', ':ACQ:MDEP?', ':ACQ:SRAT?']));
+$('aver').onchange = () => cmd([':ACQ:AVER ' + $('aver').value], [':ACQ:AVER?']);
+segOn('s-swe', v => cmd([':TRIG:SWE ' + v], [':TRIG:SWE?', ':TRIG:STAT?']));
+segOn('s-src', v => cmd([':TRIG:EDGE:SOUR ' + v], [':TRIG:EDGE:SOUR?', ':TRIG:EDGE:LEV?']));
+segOn('s-slop', v => cmd([':TRIG:EDGE:SLOP ' + v], [':TRIG:EDGE:SLOP?']));
+segOn('s-tcoup', v => cmd([':TRIG:COUP ' + v], [':TRIG:COUP?']));
+segOn('s-pers', v => { persist = v; try { localStorage.setItem('oscPers', v); } catch (e) {} clearPersist(); renderPanel(); dirty = true; });
+segOn('s-cur', v => { curMode = v; try { localStorage.setItem('oscCur', v); } catch (e) {} renderPanel(); dirty = true; });
+$('fps').onchange = () => { try { localStorage.setItem('oscFps', $('fps').value); } catch (e) {} sendStart(false); };
+function saveHost() {
+  const h = $('host').value.trim(), p = $('port').value.trim();
+  authFetch('/api/osc_addr', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'host=' + encodeURIComponent(h) + '&port=' + encodeURIComponent(p)})
+    .then(r => { if (!r.ok) logErr(tr('Invalid address', 'アドレスが正しくありません')); else { for (const k in st) delete st[k]; for (const k in trc) delete trc[k]; needAll = true; $('idn').textContent = '—'; setConn('ws'); sendStart(true); } })
+    .catch(() => {});
+}
+$('host').onchange = saveHost; $('port').onchange = saveHost;
+
+// ── Graph ───────────────────────────────────────────────────────────────────
+let dirty = true, G = null;
+const pc = document.createElement('canvas');     // persistence layer
+let pcFade = 0;
+function fitCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (cv.id === 'cv') clearPersist(); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {g, W, H, dpr};
+}
+function geom(W, H) { const L = 70, R = 22, T = 16, B = 26; return {L, T, pw: W - L - R, ph: H - T - B, W, H}; }
+// screen helpers (time / volts of channel n)
+function xOf(t) { return G.L + G.pw * ((t - tOff()) / (10 * tScale()) + 0.5); }
+function tOfX(x) { return tOff() + ((x - G.L) / G.pw - 0.5) * 10 * tScale(); }
+function yOf(n, v) { return G.T + G.ph * (0.5 - (v + chOffset(n)) / chScale(n) / 8); }
+function vOfY(n, y) { return (0.5 - (y - G.T) / G.ph) * 8 * chScale(n) - chOffset(n); }
+function traceLine(g, n) {
+  const t = trc[n]; if (!t) return;
+  g.beginPath();
+  const tl = tOff() - 5 * tScale(), sx = G.pw / (10 * tScale());
+  for (let i = 0; i < t.n; i++) {
+    const x = G.L + (t.xorg + i * t.xinc - tl) * sx;
+    const y = G.T + G.ph * (0.5 - (t.v[i] + t.offset) / t.scale / 8);
+    if (i) g.lineTo(x, y); else g.moveTo(x, y);
+  }
+  g.stroke();
+}
+function clearPersist() { const g = pc.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, pc.width, pc.height); }
+function addPersistFrame() {
+  if (persist === '0' || !G) return;
+  const cv = $('cv');
+  if (pc.width !== cv.width || pc.height !== cv.height) { pc.width = cv.width; pc.height = cv.height; }
+  const g = pc.getContext('2d'), dpr = cv.width / G.W;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (persist !== 'inf') {   // fade the history toward transparent
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,' + persist + ')'; g.fillRect(0, 0, pc.width, pc.height);
+    g.globalCompositeOperation = 'source-over';
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.save(); g.beginPath(); g.rect(G.L, G.T, G.pw, G.ph); g.clip();
+  g.lineWidth = 1; g.globalAlpha = 0.35;
+  for (let n = 1; n <= 4; n++) if (shown(n)) { g.strokeStyle = COL[n]; traceLine(g, n); }
+  g.restore();
+}
+function draw() {
+  const cv = $('cv'), {g, W, H} = fitCanvas(cv);
+  G = geom(W, H);
+  const {L, T, pw, ph} = G;
+  g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#06101e'; g.fillRect(L, T, pw, ph);
+  // graticule 10 x 8 div
+  g.strokeStyle = '#1e293b'; g.lineWidth = 1; g.beginPath();
+  for (let k = 0; k <= 10; k++) { const x = Math.round(L + pw * k / 10) + 0.5; g.moveTo(x, T); g.lineTo(x, T + ph); }
+  for (let k = 0; k <= 8; k++) { const y = Math.round(T + ph * k / 8) + 0.5; g.moveTo(L, y); g.lineTo(L + pw, y); }
+  g.stroke();
+  g.strokeStyle = '#334155'; g.beginPath();
+  const cx = Math.round(L + pw / 2) + 0.5, cy = Math.round(T + ph / 2) + 0.5;
+  g.moveTo(cx, T); g.lineTo(cx, T + ph); g.moveTo(L, cy); g.lineTo(L + pw, cy);
+  for (let k = 0; k <= 50; k++) { const x = L + pw * k / 50; g.moveTo(x, cy - 3); g.lineTo(x, cy + 3); }
+  for (let k = 0; k <= 40; k++) { const y = T + ph * k / 40; g.moveTo(cx - 3, y); g.lineTo(cx + 3, y); }
+  g.stroke();
+  const ts = tScale(), have = Object.keys(trc).length > 0;
+  // labels
+  g.font = '11px Consolas, monospace'; g.textAlign = 'center'; g.fillStyle = '#94a3b8';
+  if (isFinite(ts)) for (let k = 0; k <= 10; k += 2) g.fillText(si(tOff() + (k - 5) * ts, 's', 3), L + pw * k / 10, T + ph + 17);
+  const sn = shown(selCh) ? selCh : firstShown();
+  if (sn && isFinite(chScale(sn))) {
+    g.textAlign = 'right'; g.fillStyle = COL[sn];
+    for (let k = 0; k <= 8; k++) g.fillText(si((4 - k) * chScale(sn) - chOffset(sn), unitOf(sn), 3), L - 22, T + ph * k / 8 + 4);
+  }
+  // persistence + traces
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  if (persist !== '0' && pc.width) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(pc, 0, 0); g.setTransform(cv.width / W, 0, 0, cv.width / W, 0, 0); }
+  g.lineWidth = 1.5; g.lineJoin = 'round';
+  for (let n = 4; n >= 1; n--) if (shown(n) && n !== selCh) { g.strokeStyle = COL[n]; traceLine(g, n); }
+  if (shown(selCh)) { g.strokeStyle = COL[selCh]; g.lineWidth = 1.8; traceLine(g, selCh); }
+  g.lineWidth = 1.5;
+  for (let m = 1; m <= 4; m++) if (mShown(m) && !isFft(m) && trc[4 + m]) { g.strokeStyle = MCOL[m]; traceLine(g, 4 + m); }
+  g.restore();
+  // math ground markers (left, inside the plot)
+  for (let m = 1; m <= 4; m++) if (mShown(m) && !isFft(m) && trc[4 + m]) {
+    const t = trc[4 + m], y = Math.max(T, Math.min(T + ph, T + ph * (0.5 - t.offset / t.scale / 8)));
+    g.fillStyle = MCOL[m]; g.fillRect(L + 1, y - 7, 22, 14);
+    g.fillStyle = '#0b1220'; g.font = 'bold 10px Segoe UI, Arial'; g.textAlign = 'center'; g.fillText('M' + m, L + 12, y + 4);
+  }
+  // channel ground markers (left), trigger level (right), trigger time (top)
+  for (let n = 1; n <= 4; n++) if (shown(n) && isFinite(chScale(n))) {
+    let y = yOf(n, 0), clip = 0;
+    if (y < T) { y = T; clip = -1; } else if (y > T + ph) { y = T + ph; clip = 1; }
+    g.fillStyle = COL[n]; g.beginPath();
+    g.moveTo(L - 18, y - 7); g.lineTo(L - 6, y - 7); g.lineTo(L, y); g.lineTo(L - 6, y + 7); g.lineTo(L - 18, y + 7); g.closePath(); g.fill();
+    g.fillStyle = '#0b1220'; g.font = 'bold 11px Segoe UI, Arial'; g.textAlign = 'center';
+    g.fillText(clip ? (clip < 0 ? '▲' : '▼') : String(n), L - 11, y + 4);
+  }
+  const tsrc = trigSrc();
+  if (isEdge() && tsrc && shown(tsrc) && isFinite(chScale(tsrc))) {
+    const lev = parseFloat(st[':TRIG:EDGE:LEV?']);
+    let y = Math.max(T, Math.min(T + ph, yOf(tsrc, lev)));
+    g.fillStyle = '#fb923c'; g.beginPath();
+    g.moveTo(L + pw + 20, y - 7); g.lineTo(L + pw + 6, y - 7); g.lineTo(L + pw, y); g.lineTo(L + pw + 6, y + 7); g.lineTo(L + pw + 20, y + 7); g.closePath(); g.fill();
+    g.fillStyle = '#0b1220'; g.font = 'bold 11px Segoe UI, Arial'; g.textAlign = 'center'; g.fillText('T', L + pw + 12, y + 4);
+    if (drag && drag.kind === 'lev') { g.strokeStyle = 'rgba(251,146,60,.7)'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.setLineDash([]); }
+  }
+  if (isFinite(ts)) {
+    const x = xOf(0);
+    if (x >= L && x <= L + pw) { g.fillStyle = '#fb923c'; g.beginPath(); g.moveTo(x - 6, T - 9); g.lineTo(x + 6, T - 9); g.lineTo(x, T - 1); g.closePath(); g.fill(); }
+  }
+  if (!have) {
+    g.fillStyle = '#64748b'; g.font = '14px Segoe UI, Arial'; g.textAlign = 'center';
+    g.fillText(!$('host').value.trim() ? tr('Enter the oscilloscope address (HOST) above', '上の HOST にオシロスコープのアドレスを入力してください')
+      : connected ? (firstShown() ? tr('Waiting for data… (trigger not met?)', 'データ待ち…（トリガ未成立？）') : tr('No channel displayed', '表示中のチャンネルがありません')) : tr('Connecting to the oscilloscope…', 'オシロスコープに接続中…'), L + pw / 2, T + ph / 2 - 16);
+  }
+  drawCursors(g);
+  if (fftShown()) drawFft();
+}
+function drawCursors(g) {
+  if (curMode === 'off' || !G) return;
+  const {L, T, pw, ph} = G;
+  g.save(); g.setLineDash([5, 4]); g.lineWidth = 1; g.font = '12px Consolas, monospace';
+  const lines = [];
+  if (curMode === 'x' && isFinite(tScale())) {
+    const xs = curX.map(f => L + pw * f), t = xs.map(tOfX);
+    g.strokeStyle = '#e2e8f0'; g.beginPath(); for (const x of xs) { g.moveTo(x, T); g.lineTo(x, T + ph); } g.stroke();
+    g.fillStyle = '#e2e8f0'; g.textAlign = 'center'; g.fillText('X1', xs[0], T + 12); g.fillText('X2', xs[1], T + 12);
+    const dt = t[1] - t[0];
+    lines.push(['#e2e8f0', 'X1 ' + si(t[0], 's', 4) + '   X2 ' + si(t[1], 's', 4)], ['#e2e8f0', 'ΔX ' + si(dt, 's', 4) + '   1/ΔX ' + si(1 / Math.abs(dt), 'Hz', 4)]);
+    for (let n = 1; n <= 4; n++) if (shown(n) && trc[n]) {
+      const a = valAt(n, t[0]), b = valAt(n, t[1]);
+      lines.push([COL[n], 'CH' + n + ' ' + si(a, unitOf(n), 4) + ' / ' + si(b, unitOf(n), 4) + '  Δ ' + si(b - a, unitOf(n), 4)]);
+    }
+  }
+  if (curMode === 'y') {
+    const n = shown(selCh) ? selCh : firstShown();
+    if (n && isFinite(chScale(n))) {
+      const ys = curY.map(f => T + ph * f), v = ys.map(y => vOfY(n, y));
+      g.strokeStyle = COL[n]; g.beginPath(); for (const y of ys) { g.moveTo(L, y); g.lineTo(L + pw, y); } g.stroke();
+      g.fillStyle = COL[n]; g.textAlign = 'left'; g.fillText('Y1', L + 4, ys[0] - 4); g.fillText('Y2', L + 4, ys[1] - 4);
+      lines.push([COL[n], 'CH' + n + '  Y1 ' + si(v[0], unitOf(n), 4) + '   Y2 ' + si(v[1], unitOf(n), 4)], [COL[n], 'ΔY ' + si(v[0] - v[1], unitOf(n), 4)]);
+    }
+  }
+  g.setLineDash([]);
+  if (lines.length) {
+    const w = Math.max(...lines.map(l => g.measureText(l[1]).width)) + 16, h = lines.length * 16 + 8;
+    const x0 = L + pw - w - 8, y0 = T + 8;
+    g.fillStyle = 'rgba(11,18,32,.88)'; g.strokeStyle = '#2d4a6a'; g.fillRect(x0, y0, w, h); g.strokeRect(x0 + .5, y0 + .5, w, h);
+    g.textAlign = 'left';
+    lines.forEach((l, i) => { g.fillStyle = l[0]; g.fillText(l[1], x0 + 8, y0 + 17 + i * 16); });
+  }
+  g.restore();
+}
+function valAt(n, t) {
+  const tc = trc[n]; if (!tc) return NaN;
+  const f = (t - tc.xorg) / tc.xinc, i = Math.floor(f);
+  if (i < 0 || i >= tc.n - 1) return NaN;
+  return tc.v[i] + (tc.v[i + 1] - tc.v[i]) * (f - i);
+}
+new ResizeObserver(() => { dirty = true; }).observe($('wrap'));
+new ResizeObserver(() => { dirty = true; }).observe($('fftwrap'));
+
+// ── Mouse: drag markers / cursors, wheel = scales ───────────────────────────
+let drag = null;
+const cvEl = $('cv');
+function pos(ev) { const r = cvEl.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+cvEl.addEventListener('pointerdown', ev => {
+  if (!G) return;
+  const [x, y] = pos(ev), {L, T, pw, ph} = G;
+  if (curMode === 'x') for (let i = 0; i < 2; i++) if (Math.abs(x - (L + pw * curX[i])) < 6) drag = {kind: 'cx', i};
+  if (!drag && curMode === 'y') for (let i = 0; i < 2; i++) if (Math.abs(y - (T + ph * curY[i])) < 6) drag = {kind: 'cy', i};
+  if (!drag && x < L) {      // channel marker: nearest by y
+    let best = 0, bd = 12;
+    for (let n = 1; n <= 4; n++) if (shown(n)) { const d = Math.abs(Math.max(T, Math.min(T + ph, yOf(n, 0))) - y); if (d < bd) { bd = d; best = n; } }
+    if (best) { drag = {kind: 'ofs', n: best}; selCh = best; renderPanel(); }
+  }
+  if (!drag && x > L + pw && isEdge() && trigSrc()) drag = {kind: 'lev'};
+  if (drag) { cvEl.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+});
+let dragSent = 0;
+cvEl.addEventListener('pointermove', ev => {
+  if (!G) return;
+  const [x, y] = pos(ev), {L, T, pw, ph} = G;
+  cvEl.style.cursor = (x < L || (x > L + pw && isEdge())) ? 'ns-resize' : 'crosshair';
+  if (!drag) { hover(x, y); return; }
+  const fy = Math.max(0, Math.min(1, (y - T) / ph)), fx = Math.max(0, Math.min(1, (x - L) / pw));
+  if (drag.kind === 'cx') curX[drag.i] = fx;
+  else if (drag.kind === 'cy') curY[drag.i] = fy;
+  else if (drag.kind === 'ofs') { const n = drag.n, v = (0.5 - fy) * 8 * chScale(n); drag.val = Number(v.toPrecision(3)); st[C(n) + ':OFFS?'] = String(drag.val); if (Date.now() - dragSent > 120) { setOffset(n, drag.val); dragSent = Date.now(); } }
+  else if (drag.kind === 'lev') { const n = trigSrc(); drag.val = Number(vOfY(n, T + ph * fy).toPrecision(3)); st[':TRIG:EDGE:LEV?'] = String(drag.val); if (Date.now() - dragSent > 120) { setLevel(drag.val); dragSent = Date.now(); } }
+  dirty = true;
+});
+cvEl.addEventListener('pointerup', () => {
+  if (drag && drag.kind === 'ofs' && isFinite(drag.val)) setOffset(drag.n, drag.val);
+  if (drag && drag.kind === 'lev' && isFinite(drag.val)) setLevel(drag.val);
+  drag = null; renderPanel(); dirty = true;
+});
+let wheelAcc = 0, wheelShift = false, wheelT = 0;
+cvEl.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  wheelAcc += ev.deltaY > 0 ? 1 : -1; wheelShift = ev.shiftKey;
+  if (Date.now() - wheelT < 150) return;
+  wheelT = Date.now();
+  setTimeout(() => {
+    const d = Math.sign(wheelAcc); wheelAcc = 0; if (!d) return;
+    if (wheelShift) setScale(selCh, step125(parseFloat(st[C(selCh) + ':SCAL?']), d));
+    else setTScale(step125(parseFloat(st[':TIM:MAIN:SCAL?']), d));
+  }, 150);
+}, {passive: false});
+function hover(x, y) {
+  const {L, T, pw, ph} = G;
+  if (x < L || x > L + pw || y < T || y > T + ph || !isFinite(tScale())) { $('msg').textContent = ''; return; }
+  const t = tOfX(x), parts = ['t ' + si(t, 's', 4)];
+  for (let n = 1; n <= 4; n++) if (shown(n) && trc[n]) parts.push('CH' + n + ' ' + si(valAt(n, t), unitOf(n), 4));
+  for (let m = 1; m <= 4; m++) if (mShown(m) && !isFft(m) && trc[4 + m]) parts.push('M' + m + ' ' + si(valAt(4 + m, t), '', 4));
+  $('msg').style.color = '#cbd5e1'; $('msg').textContent = parts.join('   ');
+}
+cvEl.addEventListener('pointerleave', () => { if (!drag) $('msg').textContent = ''; });
+
+// ── Measurements (browser, screen data) ─────────────────────────────────────
+function measure(t) {
+  const v = t.v, n = t.n; if (n < 8) return null;
+  let mx = -Infinity, mn = Infinity, s = 0, s2 = 0;
+  for (let i = 0; i < n; i++) { const x = v[i]; if (x > mx) mx = x; if (x < mn) mn = x; s += x; s2 += x * x; }
+  const r = {max: mx, min: mn, pp: mx - mn, mean: s / n, rms: Math.sqrt(s2 / n), freq: NaN, per: NaN, duty: NaN, rise: NaN, fall: NaN, riseLim: false, fallLim: false};
+  if (!(r.pp > 0)) return r;
+  const mid = (mx + mn) / 2, hi = mid + 0.1 * r.pp, lo = mid - 0.1 * r.pp;
+  const cross = (i) => { let j = i; while (j > 0 && (v[j - 1] >= mid) === (v[i] >= mid)) j--; if (j === 0) return NaN; return j - 1 + (mid - v[j - 1]) / (v[j] - v[j - 1]); };
+  const rises = [], falls = [];
+  let state = v[0] >= mid ? 1 : 0, armed = v[0] <= lo || v[0] >= hi;
+  for (let i = 1; i < n; i++) {
+    if (state === 0 && v[i] >= hi) { state = 1; if (armed) { const c = cross(i); if (isFinite(c)) rises.push(c); } armed = true; }
+    else if (state === 1 && v[i] <= lo) { state = 0; if (armed) { const c = cross(i); if (isFinite(c)) falls.push(c); } armed = true; }
+  }
+  const ed = rises.length >= 2 ? rises : falls.length >= 2 ? falls : null;
+  if (ed) { r.per = (ed[ed.length - 1] - ed[0]) / (ed.length - 1) * t.xinc; r.freq = 1 / r.per; }
+  if (rises.length >= 2) {
+    let hiT = 0, tot = 0;
+    for (let k = 0; k + 1 < rises.length; k++) { const f = falls.find(x => x > rises[k] && x < rises[k + 1]); if (f !== undefined) { hiT += f - rises[k]; tot += rises[k + 1] - rises[k]; } }
+    if (tot > 0) r.duty = hiT / tot * 100;
+  } else if (falls.length >= 2) {   // one rise only: periods between falls
+    let hiT = 0, tot = 0;
+    for (let k = 0; k + 1 < falls.length; k++) { const u = rises.find(x => x > falls[k] && x < falls[k + 1]); if (u !== undefined) { hiT += falls[k + 1] - u; tot += falls[k + 1] - falls[k]; } }
+    if (tot > 0) r.duty = hiT / tot * 100;
+  }
+  // top / base = median of the samples above / below the middle (robust against noise and overshoot)
+  const up = [], dn = [];
+  for (let i = 0; i < n; i++) (v[i] >= mid ? up : dn).push(v[i]);
+  const med = a => { a.sort((x, y) => x - y); return a[a.length >> 1]; };
+  const top = up.length ? med(up) : mx, base = dn.length ? med(dn) : mn, amp = top - base;
+  r.top = top; r.base = base;
+  const l10 = base + 0.1 * amp, l90 = base + 0.9 * amp;
+  const edgeTime = (c, isUp) => {
+    const i0 = Math.round(c), lim = n; let a = i0, b = i0;   // slow edges may span many points
+    if (isUp) { while (a > 0 && i0 - a < lim && v[a] > l10) a--; while (b < n - 1 && b - i0 < lim && v[b] < l90) b++; if (v[a] > l10 || v[b] < l90) return [NaN, false]; }
+    else { while (a > 0 && i0 - a < lim && v[a] < l90) a--; while (b < n - 1 && b - i0 < lim && v[b] > l10) b++; if (v[a] < l90 || v[b] > l10) return [NaN, false]; }
+    if (a <= 0 || b >= n - 1 || b <= a) return [NaN, false];
+    const ia = isUp ? a + (l10 - v[a]) / (v[a + 1] - v[a]) : a + (l90 - v[a]) / (v[a + 1] - v[a]);
+    const ib = isUp ? b - 1 + (l90 - v[b - 1]) / (v[b] - v[b - 1]) : b - 1 + (l10 - v[b - 1]) / (v[b] - v[b - 1]);
+    const d = ib - ia; return [Math.max(d, 1) * t.xinc, d < 3];   // < 3 points: resolution-limited
+  };
+  // first edge that lies completely on the screen
+  for (const c of rises) { [r.rise, r.riseLim] = edgeTime(c, true); if (isFinite(r.rise)) break; }
+  for (const c of falls) { [r.fall, r.fallLim] = edgeTime(c, false); if (isFinite(r.fall)) break; }
+  return r;
+}
+let lastMeas = {};
+function renderMeas() {
+  const rows = [];
+  lastMeas = {};
+  for (let n = 1; n <= 4; n++) if (shown(n) && trc[n]) {
+    const m = measure(trc[n]); if (!m) continue; lastMeas[n] = m;
+    const u = unitOf(n);
+    const lim = (x, l) => (l && isFinite(x) ? '≤' : ' ') + siFix(x, 's', 3);
+    const duty = isFinite(m.duty) ? m.duty.toFixed(2).padStart(6) + ' %' : '—'.padStart(6) + '  ';
+    rows.push('<tr><td style="color:' + COL[n] + ';font-weight:700">CH' + n + '</td><td>' + siFix(m.pp, u) + '</td><td>' + siFix(m.max, u) + '</td><td>' + siFix(m.min, u) + '</td><td>' + siFix(m.mean, u) + '</td><td>' + siFix(m.rms, u) +
+      '</td><td>' + siFix(m.freq, 'Hz', 5) + '</td><td>' + siFix(m.per, 's', 5) + '</td><td>' + duty + '</td><td>' + lim(m.rise, m.riseLim) + '</td><td>' + lim(m.fall, m.fallLim) + '</td></tr>');
+  }
+  for (let m = 1; m <= 4; m++) if (mShown(m) && !isFft(m) && trc[4 + m]) {
+    const r = measure(trc[4 + m]); if (!r) continue;
+    const lim = (x, l) => (l && isFinite(x) ? '≤' : ' ') + siFix(x, 's', 3);
+    const duty = isFinite(r.duty) ? r.duty.toFixed(2).padStart(6) + ' %' : '—'.padStart(6) + '  ';
+    rows.push('<tr><td style="color:' + MCOL[m] + ';font-weight:700">M' + m + '</td><td>' + siFix(r.pp, ' ') + '</td><td>' + siFix(r.max, ' ') + '</td><td>' + siFix(r.min, ' ') + '</td><td>' + siFix(r.mean, ' ') + '</td><td>' + siFix(r.rms, ' ') +
+      '</td><td>' + siFix(r.freq, 'Hz', 5) + '</td><td>' + siFix(r.per, 's', 5) + '</td><td>' + duty + '</td><td>' + lim(r.rise, r.riseLim) + '</td><td>' + lim(r.fall, r.fallLim) + '</td></tr>');
+  }
+  $('mbody').innerHTML = rows.join('') || '<tr><td colspan="11" style="text-align:center;color:#475569">—</td></tr>';
+}
+
+// ── Math / FFT: the oscilloscope's MATH1-4 (guide 3.16) ─────────────────────
+const OPS = [['ADD', 'A+B'], ['SUBT', 'A−B'], ['MULT', 'A×B'], ['DIV', 'A÷B'], ['FFT', 'FFT'], ['INTG', '∫A dt'], ['DIFF', 'dA/dt'],
+  ['SQRT', '√A'], ['LG', 'lg A'], ['LN', 'ln A'], ['EXP', 'exp A'], ['ABS', '|A|'],
+  ['LPAS', tr('Low pass', 'ローパス')], ['HPAS', tr('High pass', 'ハイパス')], ['BPAS', tr('Band pass', 'バンドパス')], ['BST', tr('Band stop', 'バンドストップ')]];
+const OPN = Object.fromEntries(OPS);
+const TWO = ['ADD', 'SUBT', 'MULT', 'DIV'], FILTS = ['LPAS', 'HPAS', 'BPAS', 'BST'];
+const SRCS = ['CHAN1', 'CHAN2', 'CHAN3', 'CHAN4', 'MATH1', 'MATH2', 'MATH3'];
+const srcName = s => (s || '?').replace('CHAN', 'CH').replace('MATH', 'M');
+function mathLabel(m) {
+  const q = k => st[M(m) + k], op = q(':OPER?') || '';
+  if (op === 'FFT') return 'FFT(' + srcName(q(':FFT:SOUR?')) + ')';
+  if (FILTS.includes(op)) return OPN[op] + '(' + srcName(q(':FFT:SOUR?')) + ')';
+  if (TWO.includes(op)) return srcName(q(':SOUR1?')) + {ADD: '+', SUBT: '−', MULT: '×', DIV: '÷'}[op] + srcName(q(':SOUR2?'));
+  if (OPN[op]) return OPN[op].replace('A', srcName(q(':SOUR1?')));
+  return op;
+}
+function fftSpan(m) { return [parseFloat(st[M(m) + ':FFT:FREQ:STAR?']), parseFloat(st[M(m) + ':FFT:FREQ:END?'])]; }
+function fftUnitV(m) { return st[M(m) + ':FFT:UNIT?'] === 'VRMS'; }
+function fmtLevel(m, v, d) { return fftUnitV(m) ? si(v, 'Vrms', d || 4) : (isFinite(v) ? v.toFixed(2) + ' dBV' : '—'); }
+// peak table of the scope's peak search: "1,764.111Hz,3.27dBV;2,3.08224kHz,-6.357dBV;…"
+function peaks(m) {
+  return (st[M(m) + ':FFT:SEAR:RES?'] || '').split(';').map(r => r.split(',')).filter(a => a.length >= 3).map(a => ({
+    i: a[0].trim(), f: parseSI(a[1]), lv: /dB/i.test(a[2]) ? parseFloat(a[2]) : parseSI(a[2].replace(/Vrms$/i, '')), txt: a[1].trim() + '  ' + a[2].trim()}));
+}
+
+(function () {   // controls
+  for (let m = 1; m <= 4; m++) {
+    const d = document.createElement('div'); d.className = 'tab'; d.style.color = MCOL[m]; d.dataset.m = m;
+    d.innerHTML = '<b>M' + m + '</b><small id="mtab' + m + '">—</small><span class="eye"></span>';
+    d.onclick = ev => {
+      if (ev.target.classList.contains('eye')) {
+        const on = mShown(m);
+        cmd([M(m) + ':DISP ' + (on ? 'OFF' : 'ON')], mathBaseQ(m).concat(mathQ(m)));
+        st[M(m) + ':DISP?'] = on ? '0' : '1'; renderPanel(); sendStart(false); return;
+      }
+      selMath = m; try { localStorage.setItem('oscSelM', m); } catch (e) {} renderPanel(); dirty = true;
+    };
+    $('mtabs').appendChild(d);
+  }
+  const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '—'; o0.disabled = true; $('m-op').appendChild(o0);
+  for (const [v, t] of OPS) { const o = document.createElement('option'); o.value = v; o.textContent = t; $('m-op').appendChild(o); }
+  for (const id of ['m-s1', 'm-s2', 'm-fsrc']) for (const v of SRCS) { const o = document.createElement('option'); o.value = v; o.textContent = srcName(v); $(id).appendChild(o); }
+})();
+
+function renderMath() {
+  for (let m = 1; m <= 4; m++) {
+    const tab = document.querySelector('.tab[data-m="' + m + '"]');
+    tab.classList.toggle('on', mShown(m)); tab.classList.toggle('sel', m === selMath);
+    $('mtab' + m).textContent = st[M(m) + ':OPER?'] ? mathLabel(m) : '—';
+  }
+  const m = selMath, q = k => st[M(m) + k], op = q(':OPER?') || '';
+  const known = !!OPN[op], fft = op === 'FFT', flt = FILTS.includes(op), two = TWO.includes(op);
+  const show = (cls, on) => document.querySelectorAll('#mcard .' + cls).forEach(e => { e.style.display = on ? '' : 'none'; });
+  show('m-ab', known && !fft && !flt); show('m-b', two); show('m-fs', fft || flt);
+  show('m-lin', known && !fft); show('m-flt', flt); show('m-w2', op === 'BPAS' || op === 'BST');
+  show('m-fft', fft); show('m-other', !!op && !known);
+  $('m-other').textContent = op && !known ? tr('Operator ', '演算 ') + op + tr(' is set on the instrument.', ' は本体で設定してください。') : '';
+  const put = (id, v) => { if (!editing(id)) $(id).value = v; };
+  put('m-op', known ? op : '');
+  put('m-s1', q(':SOUR1?') || 'CHAN1'); put('m-s2', q(':SOUR2?') || 'CHAN2'); put('m-fsrc', q(':FFT:SOUR?') || 'CHAN1');
+  put('m-vs', si(parseFloat(q(':SCAL?')), '/div', 4)); put('m-of', si(parseFloat(q(':OFFS?')), '', 4));
+  segSel('m-inv', q(':INV?'));
+  put('m-w1', si(parseFloat(q(':FILT:W1?')), 'Hz', 4)); put('m-w2', si(parseFloat(q(':FILT:W2?')), 'Hz', 4));
+  put('m-win', q(':FFT:WIND?') || 'HANN'); segSel('m-unit', q(':FFT:UNIT?')); segSel('m-mode', q(':FFT:MODE?'));
+  put('m-avc', q(':FFT:AVCN?') || ''); $('m-avc').disabled = q(':FFT:MODE?') !== 'AVER';
+  const [f0, f1] = fftSpan(m);
+  const fc = parseFloat(q(':FFT:HCEN?')), fsp = parseFloat(q(':FFT:HSC?'));
+  put('m-fstart', si(f0, 'Hz', 5)); put('m-fstop', si(f1, 'Hz', 5)); put('m-fcenter', si(isFinite(fc) ? fc : (f0 + f1) / 2, 'Hz', 5)); put('m-fspan', si(isFinite(fsp) ? fsp : f1 - f0, 'Hz', 5));
+  const fs = parseFloat(q(':FFT:SCAL?')), fo = parseFloat(q(':FFT:OFFS?'));
+  put('m-fscal', fftUnitV(m) ? si(fs, 'Vrms/div', 4) : (isFinite(fs) ? fs.toPrecision(4) + ' dB/div' : ''));
+  put('m-foffs', fftUnitV(m) ? si(fo, 'Vrms', 4) : (isFinite(fo) ? fo.toPrecision(4) + ' dB' : ''));
+  segSel('m-sear', q(':FFT:SEAR:ENAB?'));
+  const pkOn = fft && q(':FFT:SEAR:ENAB?') === '1';
+  show('m-pk', pkOn);
+  put('m-pknum', q(':FFT:SEAR:NUM?') || '');
+  put('m-pkthr', fmtLevel(m, parseFloat(q(':FFT:SEAR:THR?'))));
+  put('m-pkexc', fftUnitV(m) ? si(parseFloat(q(':FFT:SEAR:EXC?')), 'Vrms', 4) : (isFinite(parseFloat(q(':FFT:SEAR:EXC?'))) ? parseFloat(q(':FFT:SEAR:EXC?')).toFixed(2) + ' dB' : ''));
+  segSel('m-pkord', /^FREQ/.test(q(':FFT:SEAR:ORD?') || '') ? 'FREQ' : /^AMP/.test(q(':FFT:SEAR:ORD?') || '') ? 'AMP' : '');
+  if (pkOn) {
+    const pk = peaks(m);
+    $('m-pklist').innerHTML = pk.length ? '<table><tr><th>#</th><th>' + tr('Frequency', '周波数') + '</th><th>' + tr('Level', 'レベル') + '</th></tr>' +
+      pk.map(p => '<tr><td>' + p.i + '</td><td>' + si(p.f, 'Hz', 6) + '</td><td>' + fmtLevel(m, p.lv, 4) + '</td></tr>').join('') + '</table>'
+      : '<span class="hint">' + tr('No peaks found (check threshold / excursion)', 'ピークなし（しきい値・エクスカーションを確認）') + '</span>';
+  }
+  $('mtitle').textContent = op ? 'M' + m + ' ' + mathLabel(m) + (mShown(m) ? '' : tr(' (off)', '（非表示）')) : '';
+  const fv = fftShown();
+  if (($('fftwrap').style.display === 'block') !== fv) { $('fftwrap').style.display = fv ? 'block' : 'none'; dirty = true; }
+}
+
+const MM = () => M(selMath);
+const ALLM = () => mathBaseQ(selMath).concat(mathQ(selMath));
+$('m-op').onchange = () => cmd([MM() + ':OPER ' + $('m-op').value], ALLM());
+$('m-s1').onchange = () => cmd([MM() + ':SOUR1 ' + $('m-s1').value], [MM() + ':SOUR1?', MM() + ':SCAL?', MM() + ':OFFS?']);
+$('m-s2').onchange = () => cmd([MM() + ':SOUR2 ' + $('m-s2').value], [MM() + ':SOUR2?', MM() + ':SCAL?', MM() + ':OFFS?']);
+$('m-fsrc').onchange = () => cmd([MM() + ':FFT:SOUR ' + $('m-fsrc').value], ALLM());
+function setMScale(x) { if (x > 0) cmd([MM() + ':SCAL ' + numArg(x)], [MM() + ':SCAL?', MM() + ':OFFS?']); }
+function setMOffs(x) { if (isFinite(x)) cmd([MM() + ':OFFS ' + numArg(x)], [MM() + ':OFFS?']); }
+$('m-vs-dn').onclick = () => setMScale(step125(parseFloat(st[MM() + ':SCAL?']), -1));
+$('m-vs-up').onclick = () => setMScale(step125(parseFloat(st[MM() + ':SCAL?']), +1));
+$('m-of-dn').onclick = () => setMOffs(parseFloat(st[MM() + ':OFFS?']) - parseFloat(st[MM() + ':SCAL?']) * 0.2);
+$('m-of-up').onclick = () => setMOffs(parseFloat(st[MM() + ':OFFS?']) + parseFloat(st[MM() + ':SCAL?']) * 0.2);
+$('m-of-0').onclick = () => setMOffs(0);
+onEnter('m-vs', setMScale); onEnter('m-of', setMOffs);
+segOn('m-inv', v => cmd([MM() + ':INV ' + (v === '1' ? 'ON' : 'OFF')], [MM() + ':INV?']));
+onEnter('m-w1', x => cmd([MM() + ':FILT:W1 ' + numArg(x)], [MM() + ':FILT:W1?', MM() + ':FILT:W2?']));
+onEnter('m-w2', x => cmd([MM() + ':FILT:W2 ' + numArg(x)], [MM() + ':FILT:W1?', MM() + ':FILT:W2?']));
+$('m-win').onchange = () => cmd([MM() + ':FFT:WIND ' + $('m-win').value], [MM() + ':FFT:WIND?']);
+segOn('m-unit', v => cmd([MM() + ':FFT:UNIT ' + v], [MM() + ':FFT:UNIT?', MM() + ':FFT:SCAL?', MM() + ':FFT:OFFS?', MM() + ':FFT:SEAR:RES?']));
+segOn('m-mode', v => cmd([MM() + ':FFT:MODE ' + v], [MM() + ':FFT:MODE?', MM() + ':FFT:AVCN?']));
+$('m-avc').onchange = () => { const n = Math.round(+$('m-avc').value); if (n >= 2 && n <= 1000) cmd([MM() + ':FFT:AVCN ' + n], [MM() + ':FFT:AVCN?']); };
+segOn('m-sear', v => { st[MM() + ':FFT:SEAR:RES?'] = ''; cmd([MM() + ':FFT:SEAR:ENAB ' + (v === '1' ? 'ON' : 'OFF')], [MM() + ':FFT:SEAR:ENAB?', MM() + ':FFT:SEAR:NUM?', MM() + ':FFT:SEAR:THR?', MM() + ':FFT:SEAR:EXC?', MM() + ':FFT:SEAR:ORD?', MM() + ':FFT:SEAR:RES?']); lastPeak = 0; });
+const PKB = () => [MM() + ':FFT:SEAR:RES?'];
+function setPkNum(n) { n = Math.round(n); if (n >= 1 && n <= 15) { st[MM() + ':FFT:SEAR:NUM?'] = String(n); cmd([MM() + ':FFT:SEAR:NUM ' + n], [MM() + ':FFT:SEAR:NUM?'].concat(PKB())); } }
+function setPkThr(x) { if (isFinite(x)) cmd([MM() + ':FFT:SEAR:THR ' + numArg(x)], [MM() + ':FFT:SEAR:THR?'].concat(PKB())); }
+function setPkExc(x) { if (x >= 0) cmd([MM() + ':FFT:SEAR:EXC ' + numArg(x)], [MM() + ':FFT:SEAR:EXC?'].concat(PKB())); }
+$('m-pknum').onchange = () => setPkNum(+$('m-pknum').value);
+onEnter('m-pkthr', setPkThr); onEnter('m-pkexc', setPkExc);
+segOn('m-pkord', v => cmd([MM() + ':FFT:SEAR:ORD ' + v], [MM() + ':FFT:SEAR:ORD?'].concat(PKB())));
+function setFScale(x) { if (x > 0) cmd([MM() + ':FFT:SCAL ' + numArg(x)], [MM() + ':FFT:SCAL?', MM() + ':FFT:OFFS?']); }
+function setFOffs(x) { if (isFinite(x)) cmd([MM() + ':FFT:OFFS ' + numArg(x)], [MM() + ':FFT:OFFS?']); }
+$('m-fs-dn').onclick = () => setFScale(step125(parseFloat(st[MM() + ':FFT:SCAL?']), -1));
+$('m-fs-up').onclick = () => setFScale(step125(parseFloat(st[MM() + ':FFT:SCAL?']), +1));
+$('m-fo-dn').onclick = () => setFOffs(parseFloat(st[MM() + ':FFT:OFFS?']) - parseFloat(st[MM() + ':FFT:SCAL?']));
+$('m-fo-up').onclick = () => setFOffs(parseFloat(st[MM() + ':FFT:OFFS?']) + parseFloat(st[MM() + ':FFT:SCAL?']));
+onEnter('m-fscal', setFScale); onEnter('m-foffs', setFOffs);
+// FFT frequency: every field sends only its own command; the instrument keeps the
+// other value of the pair (start keeps stop, stop keeps start, center keeps span,
+// span keeps center) and the four values are read back.
+const FQ = m => M(m) + ':FFT:';
+const FREQ_RB = m => [FQ(m) + 'FREQ:STAR?', FQ(m) + 'FREQ:END?', FQ(m) + 'HCEN?', FQ(m) + 'HSC?'];
+function freqLocal(m, a, b) {   // immediate feedback until the read-back arrives
+  st[FQ(m) + 'FREQ:STAR?'] = String(a); st[FQ(m) + 'FREQ:END?'] = String(b);
+  st[FQ(m) + 'HCEN?'] = String((a + b) / 2); st[FQ(m) + 'HSC?'] = String(b - a); renderMath(); dirty = true;
+}
+function setFStart(m, x) { const b = fftSpan(m)[1]; if (!(x >= 0 && x <= b - 10)) return badFreq(); freqLocal(m, x, b); cmd([FQ(m) + 'FREQ:STAR ' + numArg(x)], FREQ_RB(m)); }
+function setFStop(m, x) { const a = fftSpan(m)[0]; if (!(x >= a + 10)) return badFreq(); freqLocal(m, a, x); cmd([FQ(m) + 'FREQ:END ' + numArg(x)], FREQ_RB(m)); }
+// (the instrument keeps start ≥ 0: a centre below span/2 shrinks the span, a too wide span starts at 0 Hz)
+function setFCenter(m, x) { const sp = fftSpan(m)[1] - fftSpan(m)[0]; if (!(x > 0)) return badFreq(); if (x - sp / 2 < 0) freqLocal(m, 0, 2 * x); else freqLocal(m, x - sp / 2, x + sp / 2); cmd([FQ(m) + 'HCEN ' + numArg(x)], FREQ_RB(m)); }
+function setFSpan(m, x) { const [a, b] = fftSpan(m), c = (a + b) / 2; if (!(x >= 10)) return badFreq(); if (c - x / 2 < 0) freqLocal(m, 0, x); else freqLocal(m, c - x / 2, c + x / 2); cmd([FQ(m) + 'HSC ' + numArg(x)], FREQ_RB(m)); }
+function setFRange(m, a, b) {   // zoom / pan of the FFT pane: span first, then centre
+  a = Math.max(0, a); if (!(b >= a + 10)) return;
+  freqLocal(m, a, b); cmd([FQ(m) + 'HSC ' + numArg(b - a), FQ(m) + 'HCEN ' + numArg((a + b) / 2)], FREQ_RB(m));
+}
+function badFreq() { logErr(tr('FFT: invalid frequency (stop must be at least 10 Hz above start)', 'FFT: 周波数が正しくありません（終了は開始より 10 Hz 以上大きく）')); renderPanel(); }
+function fullFreq(m) {
+  const sr = parseFloat(st[':ACQ:SRAT?']); if (!isFinite(sr)) return;
+  freqLocal(m, 0, sr / 2); cmd([FQ(m) + 'FREQ:STAR 0', FQ(m) + 'FREQ:END ' + numArg(sr / 2)], FREQ_RB(m));
+}
+onEnter('m-fstart', x => setFStart(selMath, x));
+onEnter('m-fstop', x => setFStop(selMath, x));
+onEnter('m-fcenter', x => setFCenter(selMath, x));
+onEnter('m-fspan', x => setFSpan(selMath, x));
+$('m-ffull').onclick = () => fullFreq(selMath);
+
+// FFT pane: wheel = zoom around the mouse, drag = move, double-click = full range
+let fftGeom = null;
+(function () {
+  const cv = $('fft'); let pan = null, panSent = 0;
+  const fAt = x => { const G = fftGeom; return G.A0 + (G.A1 - G.A0) * Math.max(0, Math.min(1, (x - G.L) / G.pw)); };
+  cv.addEventListener('wheel', ev => {
+    ev.preventDefault(); if (!fftGeom || !isFinite(fftGeom.A1)) return;
+    const r = cv.getBoundingClientRect(), f = fAt(ev.clientX - r.left), k = ev.deltaY > 0 ? 1.25 : 0.8, G = fftGeom;
+    setFRange(G.m, f - (f - G.A0) * k, f + (G.A1 - f) * k);
+  }, {passive: false});
+  cv.addEventListener('pointerdown', ev => { if (!fftGeom || !isFinite(fftGeom.A1)) return; pan = {x: ev.clientX, a: fftGeom.A0, b: fftGeom.A1, m: fftGeom.m}; cv.setPointerCapture(ev.pointerId); });
+  cv.addEventListener('pointermove', ev => {
+    if (!pan) return;
+    const d = -(ev.clientX - pan.x) / fftGeom.pw * (pan.b - pan.a), a = Math.max(0, pan.a + d);
+    pan.na = a; pan.nb = a + (pan.b - pan.a);
+    if (Date.now() - panSent > 150) { setFRange(pan.m, pan.na, pan.nb); panSent = Date.now(); }
+  });
+  cv.addEventListener('pointerup', () => { if (pan && isFinite(pan.na)) setFRange(pan.m, pan.na, pan.nb); pan = null; });
+  cv.addEventListener('dblclick', () => { if (fftGeom) fullFreq(fftGeom.m); });
+  cv.style.cursor = 'ew-resize';
+})();
+
+function drawFft() {
+  const cv = $('fft'), {g, W, H} = fitCanvas(cv);
+  const L = 70, R = 22, T = 10, B = 22, pw = W - L - R, ph = H - T - B;
+  g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, H); g.fillStyle = '#06101e'; g.fillRect(L, T, pw, ph);
+  g.strokeStyle = '#1e293b'; g.lineWidth = 1; g.beginPath();
+  for (let k = 0; k <= 10; k++) { const x = Math.round(L + pw * k / 10) + .5; g.moveTo(x, T); g.lineTo(x, T + ph); }
+  for (let k = 0; k <= 8; k++) { const y = Math.round(T + ph * k / 8) + .5; g.moveTo(L, y); g.lineTo(L + pw, y); }
+  g.stroke();
+  const ms = [1, 2, 3, 4].filter(m => mShown(m) && isFft(m));
+  if (!ms.length) { fftGeom = null; return; }
+  const am = ms.includes(selMath) ? selMath : ms[0], ta = trc[4 + am];     // axes follow the selected FFT math
+  const [A0, A1] = fftSpan(am);
+  fftGeom = {L, pw, A0, A1, m: am};
+  g.font = '11px Consolas, monospace'; g.fillStyle = '#94a3b8'; g.textAlign = 'center';
+  if (isFinite(A0) && isFinite(A1)) for (let k = 0; k <= 10; k += 2) g.fillText(si(A0 + (A1 - A0) * k / 10, 'Hz', 4), L + pw * k / 10, T + ph + 16);
+  if (!ta) { g.fillText(tr('FFT: waiting for data…', 'FFT: データ待ち…'), L + pw / 2, T + ph / 2); return; }
+  g.textAlign = 'right'; g.fillStyle = MCOL[am];
+  for (let k = 0; k <= 8; k += 2) { const v = (4 - k) * ta.scale - ta.offset; g.fillText(fftUnitV(am) ? si(v, 'V', 3) : v.toFixed(ta.scale >= 10 ? 0 : 1) + ' dBV', L - 6, T + ph * k / 8 + 4); }
+  const X = f => L + pw * (f - A0) / (A1 - A0), Y = (t, v) => T + ph * (0.5 - (v + t.offset) / t.scale / 8);
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  for (const m of ms) {
+    const t = trc[4 + m]; if (!t) continue;
+    const [f0, f1] = fftSpan(m);
+    if (!isFinite(f0) || !isFinite(f1)) continue;
+    g.strokeStyle = MCOL[m]; g.lineWidth = m === am ? 1.4 : 1.1; g.beginPath();
+    for (let i = 0; i < t.n; i++) { const x = X(f0 + (f1 - f0) * i / t.n), y = Y(t, t.v[i]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
+  // peak search of the instrument
+  const pk = st[M(am) + ':FFT:SEAR:ENAB?'] === '1' ? peaks(am) : [];
+  g.font = 'bold 10px Consolas, monospace'; g.textAlign = 'center';
+  for (const p of pk) {
+    if (!isFinite(p.f) || !isFinite(p.lv)) continue;
+    const x = X(p.f), y = Y(ta, p.lv);
+    g.fillStyle = '#fde047'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x - 5, y - 12); g.lineTo(x + 5, y - 12); g.closePath(); g.fill(); g.fillText(p.i, x, y - 15);
+  }
+  g.restore();
+  if (pk.length) {   // table: top right, below the title
+    g.font = '11px Consolas, monospace'; g.textAlign = 'left';
+    const lines = pk.slice(0, 15).map(p => p.i.padStart(2) + ': ' + p.txt);
+    const w = Math.max(...lines.map(l => g.measureText(l).width)) + 14, x0 = L + pw - w - 4, y0 = T + 18;
+    g.fillStyle = 'rgba(11,18,32,.85)'; g.fillRect(x0, y0, w, lines.length * 14 + 6);
+    g.fillStyle = '#fde047'; lines.forEach((l, i) => g.fillText(l, x0 + 7, y0 + 12 + i * 14));
+  }
+  g.fillStyle = MCOL[am]; g.textAlign = 'right'; g.font = '11px Consolas, monospace';
+  g.fillText('M' + am + ' ' + mathLabel(am) + '  ' + (st[M(am) + ':FFT:WIND?'] || '') + '  ' + ({NORM: '', AVER: 'Avg ' + (st[M(am) + ':FFT:AVCN?'] || ''), MAXH: 'Max hold'}[st[M(am) + ':FFT:MODE?']] || '') +
+    '  ' + si(ta.scale, fftUnitV(am) ? 'Vrms' : 'dB', 3) + '/div  span ' + si(A1 - A0, 'Hz', 4), L + pw - 4, T + 12);
+}
+
+// ── FUNCTION keys: one menu at a time below the three columns ───────────────
+function showFn(f) {
+  fnMenu = fnMenu === f ? '' : f;
+  try { localStorage.setItem('oscFn', fnMenu); } catch (e) {}
+  if (fnMenu === 'err') { errSeen = errs.length; $('errbadge').textContent = ''; }
+  if (fnMenu === 'gen') for (const q of genQ(selGen)) if (!pending.includes(q)) pending.push(q);
+  renderFn();
+}
+function renderFn() {
+  document.querySelectorAll('#fkeys button').forEach(b => b.classList.toggle('sel', b.dataset.f === fnMenu));
+  document.querySelectorAll('.fmenu').forEach(c => c.classList.toggle('show', c.dataset.f === fnMenu));
+  $('fkeys').querySelector('[data-f="math"]').classList.toggle('lit', [1, 2, 3, 4].some(mShown));
+  $('fkeys').querySelector('[data-f="gen"]').classList.toggle('lit', st[GN(1) + ':OUTP:STAT?'] === '1' || st[GN(2) + ':OUTP:STAT?'] === '1');
+}
+document.querySelectorAll('#fkeys button').forEach(b => b.onclick = () => showFn(b.dataset.f));
+let errSeen = 0;
+setInterval(() => { if (fnMenu !== 'err') { const n = errs.length - errSeen; $('errbadge').textContent = n > 0 ? String(n) : ''; } }, 1000);
+
+// ── Generator GEN1 / GEN2 (:SOURce1/2, guide 3.25) ──────────────────────────
+const GWAVES = [['SIN', tr('Sine', '正弦波')], ['SQU', tr('Square', '方形波')], ['RAMP', tr('Ramp', 'ランプ')], ['NOIS', tr('Noise', 'ノイズ')], ['DC', 'DC'],
+  ['ARB', tr('Arbitrary', '任意波形')], ['EXPR', tr('Exp. rise', '指数立上り')], ['EXPF', tr('Exp. fall', '指数立下り')], ['ECG1', 'ECG'],
+  ['GAUS', tr('Gaussian', 'ガウス')], ['LOR', tr('Lorentz', 'ローレンツ')], ['HAV', tr('Haversine', 'ハーバーサイン')], ['SINC', 'Sinc']];
+for (const [v, t] of GWAVES) { const o = document.createElement('option'); o.value = v; o.textContent = t; $('g-func').appendChild(o); }
+const GG = () => GN(selGen);
+const gq = k => st[GG() + k];
+function modKey() { return {AM: ':MOD:AM', FM: ':MOD:FM', PM: ':MOD:PM'}[gq(':MOD:TYP?')] || ':MOD:AM'; }
+function renderGen() {
+  const fn = gq(':FUNC?') || '', put = (id, v) => { if (!editing(id)) $(id).value = v; };
+  segSel('g-sel', String(selGen)); segSel('g-out', gq(':OUTP:STAT?')); segSel('g-imp', gq(':IMP?'));
+  if (document.activeElement !== $('g-func')) $('g-func').value = fn;
+  const show = (cls, on) => document.querySelectorAll('#gencard .' + cls).forEach(e => { e.style.display = on ? '' : 'none'; });
+  show('g-f', fn && fn !== 'DC' && fn !== 'NOIS'); show('g-a', fn !== 'DC'); show('g-squ', fn === 'SQU'); show('g-ramp', fn === 'RAMP');
+  put('g-freq', si(parseFloat(gq(':FREQ?')), 'Hz', 6)); put('g-ampl', si(parseFloat(gq(':VOLT:AMPL?')), 'Vpp', 4));
+  put('g-offs', si(parseFloat(gq(':VOLT:OFFS?')), 'V', 4)); put('g-phas', isFinite(parseFloat(gq(':PHAS?'))) ? parseFloat(gq(':PHAS?')) + ' °' : '');
+  put('g-duty', isFinite(parseFloat(gq(':FUNC:SQU:DUTY?'))) ? parseFloat(gq(':FUNC:SQU:DUTY?')) + ' %' : '');
+  put('g-symm', isFinite(parseFloat(gq(':FUNC:RAMP:SYMM?'))) ? parseFloat(gq(':FUNC:RAMP:SYMM?')) + ' %' : '');
+  const mod = gq(':MOD:STAT?') === '1', typ = gq(':MOD:TYP?') || 'AM', mk = modKey();
+  segSel('g-mod', gq(':MOD:STAT?')); segSel('g-mtyp', typ); show('g-m', mod);
+  $('g-devk').textContent = typ === 'AM' ? tr('Depth', '深さ') : tr('Deviation', '偏移');
+  const dev = typ === 'AM' ? parseFloat(gq(':MOD:AM:DEPT?')) : parseFloat(gq(mk + ':DEV?'));
+  put('g-dev', !isFinite(dev) ? '' : typ === 'AM' ? dev + ' %' : typ === 'PM' ? dev + ' °' : si(dev, 'Hz', 5));
+  put('g-mfreq', si(parseFloat(gq(mk + ':INT:FREQ?')), 'Hz', 5));
+  if (document.activeElement !== $('g-mfunc') && gq(mk + ':INT:FUNC?')) $('g-mfunc').value = gq(mk + ':INT:FUNC?');
+  const on = gq(':OUTP:STAT?') === '1';
+  $('gtitle').textContent = 'GEN' + selGen + ' ' + (GWAVES.find(w => w[0] === fn) || ['', fn])[1] + (on ? '  ON' : '  OFF');
+  $('gtitle').style.color = on ? '#4ade80' : '';
+}
+function gset(k, x, back) { cmd([GG() + k + ' ' + (typeof x === 'number' ? numArg(x) : x)], (back || [k + '?']).map(b => GG() + b)); }
+segOn('g-sel', v => { selGen = +v; try { localStorage.setItem('oscSelG', v); } catch (e) {} for (const q of genQ(selGen)) if (!pending.includes(q)) pending.push(q); renderPanel(); });
+segOn('g-out', v => gset(':OUTP:STAT', v === '1' ? 'ON' : 'OFF'));
+segOn('g-imp', v => gset(':IMP', v, [':IMP?', ':VOLT:AMPL?', ':VOLT:OFFS?']));
+$('g-func').onchange = () => gset(':FUNC', $('g-func').value, genQ(selGen).map(q => q.slice(GG().length)));
+segOn('g-mod', v => gset(':MOD:STAT', v === '1' ? 'ON' : 'OFF', [':MOD:STAT?', ':MOD:TYP?']));
+segOn('g-mtyp', v => gset(':MOD:TYP', v, genQ(selGen).filter(q => q.includes(':MOD')).map(q => q.slice(GG().length))));
+$('g-mfunc').onchange = () => gset(modKey() + ':INT:FUNC', $('g-mfunc').value);
+const gsetF = (k, back) => x => gset(k, x, back);
+onEnter('g-freq', gsetF(':FREQ', [':FREQ?', ':VOLT:AMPL?']));
+onEnter('g-ampl', gsetF(':VOLT:AMPL', [':VOLT:AMPL?', ':VOLT:OFFS?']));
+onEnter('g-offs', gsetF(':VOLT:OFFS'));
+onEnter('g-phas', gsetF(':PHAS'));
+onEnter('g-duty', gsetF(':FUNC:SQU:DUTY'));
+onEnter('g-symm', gsetF(':FUNC:RAMP:SYMM'));
+onEnter('g-dev', x => gq(':MOD:TYP?') === 'AM' ? gset(':MOD:AM:DEPT', x) : gset(modKey() + ':DEV', x));
+onEnter('g-mfreq', x => gset(modKey() + ':INT:FREQ', x));
+
+// ── Entry: keypad and jog dial for the active setting ───────────────────────
+// Click a value field to make it active. Keypad: digits, then a unit key (G/M/k/m/µ/n)
+// or ENTER. Jog dial (wheel or drag) / ◀ ▶: steps of the active setting.
+const sc = k => parseFloat(st[k]);
+const rep125 = (x, d) => { for (let i = 0; i < Math.abs(d); i++) x = step125(x, Math.sign(d)); return x; };
+const fine = (x, d) => { const a = Math.abs(x); const s = a > 0 ? Math.pow(10, Math.floor(Math.log10(a)) - 2) : 0.01; return x + d * s; };
+function bump(key, setter, f) { const cur = sc(key); if (!isFinite(cur)) return; const nx = f(cur); if (!isFinite(nx)) return; st[key] = String(nx); setter(nx); renderPanel(); }
+const FIELDS = {
+  'vs': {n: () => 'CH' + selCh + ' V/div', set: x => setScale(selCh, x), jog: d => bump(C(selCh) + ':SCAL?', x => setScale(selCh, x), x => rep125(x, d))},
+  'of': {n: () => 'CH' + selCh + tr(' offset', ' オフセット'), set: x => setOffset(selCh, x), jog: d => bump(C(selCh) + ':OFFS?', x => setOffset(selCh, x), x => Number((x + d * chScale(selCh) * 0.04).toPrecision(4)))},
+  'ts': {n: () => tr('Time/div', '時間/div'), set: setTScale, jog: d => bump(':TIM:MAIN:SCAL?', setTScale, x => rep125(x, d))},
+  'tp': {n: () => tr('Position', '位置'), set: setTOff, jog: d => bump(':TIM:MAIN:OFFS?', setTOff, x => Number((x + d * tScale() * 0.1).toPrecision(5)))},
+  'tl': {n: () => tr('Trigger level', 'トリガレベル'), set: setLevel, jog: d => { const s = trigSrc(); bump(':TRIG:EDGE:LEV?', setLevel, x => Number((x + d * (s ? chScale(s) : 0.1) * 0.04).toPrecision(4))); }},
+  'm-vs': {n: () => 'M' + selMath + ' ' + tr('scale', 'スケール'), set: setMScale, jog: d => bump(MM() + ':SCAL?', setMScale, x => rep125(x, d))},
+  'm-of': {n: () => 'M' + selMath + tr(' offset', ' オフセット'), set: setMOffs, jog: d => bump(MM() + ':OFFS?', setMOffs, x => Number((x + d * sc(MM() + ':SCAL?') * 0.04).toPrecision(4)))},
+  'm-w1': {n: () => tr('Cut-off 1', 'カットオフ 1'), set: x => cmd([MM() + ':FILT:W1 ' + numArg(x)], [MM() + ':FILT:W1?', MM() + ':FILT:W2?']), jog: d => bump(MM() + ':FILT:W1?', FIELDS['m-w1'].set, x => x * Math.pow(1.02, d))},
+  'm-w2': {n: () => tr('Cut-off 2', 'カットオフ 2'), set: x => cmd([MM() + ':FILT:W2 ' + numArg(x)], [MM() + ':FILT:W1?', MM() + ':FILT:W2?']), jog: d => bump(MM() + ':FILT:W2?', FIELDS['m-w2'].set, x => x * Math.pow(1.02, d))},
+  'm-fstart': {n: () => 'FFT ' + tr('start', '開始'), set: x => setFStart(selMath, x), jog: d => { const [a, b] = fftSpan(selMath); setFStart(selMath, Math.max(0, a + d * (b - a) / 50)); }},
+  'm-fstop': {n: () => 'FFT ' + tr('stop', '終了'), set: x => setFStop(selMath, x), jog: d => { const [a, b] = fftSpan(selMath); setFStop(selMath, b + d * (b - a) / 50); }},
+  'm-fcenter': {n: () => 'FFT ' + tr('center', '中心'), set: x => setFCenter(selMath, x), jog: d => { const [a, b] = fftSpan(selMath); setFCenter(selMath, (a + b) / 2 + d * (b - a) / 50); }},
+  'm-fspan': {n: () => 'FFT ' + tr('span', '幅'), set: x => setFSpan(selMath, x), jog: d => { const [a, b] = fftSpan(selMath); setFSpan(selMath, rep125(b - a, d)); }},
+  'm-pknum': {n: () => tr('Number of peaks', 'ピーク数'), set: setPkNum, jog: d => setPkNum((+st[MM() + ':FFT:SEAR:NUM?'] || 5) + d)},
+  'm-pkthr': {n: () => tr('Peak threshold', 'ピークしきい値'), set: setPkThr, jog: d => bump(MM() + ':FFT:SEAR:THR?', setPkThr, x => x + d * sc(MM() + ':FFT:SCAL?') * 0.1)},
+  'm-pkexc': {n: () => tr('Peak excursion', 'ピークエクスカーション'), set: setPkExc, jog: d => bump(MM() + ':FFT:SEAR:EXC?', setPkExc, x => Math.max(0, x + d * sc(MM() + ':FFT:SCAL?') * 0.1))},
+  'm-fscal': {n: () => 'FFT ' + tr('scale', 'スケール'), set: setFScale, jog: d => bump(MM() + ':FFT:SCAL?', setFScale, x => rep125(x, d))},
+  'm-foffs': {n: () => 'FFT ' + tr('offset', 'オフセット'), set: setFOffs, jog: d => bump(MM() + ':FFT:OFFS?', setFOffs, x => x + d * sc(MM() + ':FFT:SCAL?') * 0.2)},
+  'g-freq': {n: () => 'GEN' + selGen + tr(' frequency', ' 周波数'), set: x => gset(':FREQ', x, [':FREQ?', ':VOLT:AMPL?']), jog: d => bump(GG() + ':FREQ?', x => gset(':FREQ', x, [':FREQ?', ':VOLT:AMPL?']), x => fine(x, d))},
+  'g-ampl': {n: () => 'GEN' + selGen + tr(' amplitude', ' 振幅'), set: x => gset(':VOLT:AMPL', x, [':VOLT:AMPL?', ':VOLT:OFFS?']), jog: d => bump(GG() + ':VOLT:AMPL?', x => gset(':VOLT:AMPL', x, [':VOLT:AMPL?', ':VOLT:OFFS?']), x => fine(x, d))},
+  'g-offs': {n: () => 'GEN' + selGen + tr(' offset', ' オフセット'), set: x => gset(':VOLT:OFFS', x), jog: d => bump(GG() + ':VOLT:OFFS?', x => gset(':VOLT:OFFS', x), x => Number((x + d * 0.01).toFixed(3)))},
+  'g-phas': {n: () => 'GEN' + selGen + tr(' phase', ' 位相'), set: x => gset(':PHAS', x), jog: d => bump(GG() + ':PHAS?', x => gset(':PHAS', x), x => Math.max(0, Math.min(360, x + d)))},
+  'g-duty': {n: () => 'GEN' + selGen + tr(' duty', ' デューティ'), set: x => gset(':FUNC:SQU:DUTY', x), jog: d => bump(GG() + ':FUNC:SQU:DUTY?', x => gset(':FUNC:SQU:DUTY', x), x => Math.max(1, Math.min(99, x + d)))},
+  'g-symm': {n: () => 'GEN' + selGen + tr(' symmetry', ' 対称性'), set: x => gset(':FUNC:RAMP:SYMM', x), jog: d => bump(GG() + ':FUNC:RAMP:SYMM?', x => gset(':FUNC:RAMP:SYMM', x), x => Math.max(0, Math.min(100, x + d)))},
+  'g-dev': {n: () => 'GEN' + selGen + ' ' + (gq(':MOD:TYP?') === 'AM' ? tr('depth', '深さ') : tr('deviation', '偏移')),
+    set: x => gq(':MOD:TYP?') === 'AM' ? gset(':MOD:AM:DEPT', x) : gset(modKey() + ':DEV', x),
+    jog: d => { const am = gq(':MOD:TYP?') === 'AM', k = am ? ':MOD:AM:DEPT' : modKey() + ':DEV';
+      bump(GG() + k + '?', x => gset(k, x), x => am || gq(':MOD:TYP?') === 'PM' ? Math.max(0, x + d) : fine(x, d)); }},
+  'g-mfreq': {n: () => 'GEN' + selGen + tr(' mod. freq', ' 変調周波数'), set: x => gset(modKey() + ':INT:FREQ', x), jog: d => bump(GG() + modKey() + ':INT:FREQ?', x => gset(modKey() + ':INT:FREQ', x), x => fine(x, d))},
+};
+let act = null, kbuf = '';
+function setActive(id) {
+  if (act) act.el.classList.remove('act');
+  act = FIELDS[id] ? {id, el: $(id), f: FIELDS[id]} : null; kbuf = '';
+  if (act) act.el.classList.add('act');
+  renderEntry();
+}
+function renderEntry() {
+  $('en-name').textContent = act ? act.f.n() : tr('Click a value, then use the keypad or the jog dial', '値をクリックしてからテンキー・ジョグダイヤルで入力');
+  $('en-val').textContent = act ? act.el.value : '';
+  $('en-inp').textContent = kbuf;
+}
+for (const id in FIELDS) {
+  const el = $(id); if (!el) continue;
+  el.addEventListener('focus', () => { if (!act || act.id !== id) setActive(id); });
+  el.addEventListener('mousedown', () => { if (!act || act.id !== id) setActive(id); });
+}
+function kpApply(mult) {
+  if (!act) return;
+  if (!kbuf) { if (mult === 1) return; kbuf = '1'; }
+  const x = parseFloat(kbuf) * mult; kbuf = '';
+  delete act.el.dataset.edit;
+  if (isFinite(x)) act.f.set(x); else logErr(tr('Invalid value', '値が正しくありません'));
+  renderPanel(); renderEntry();
+}
+$('kp').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (!act) { logErr(tr('Click a value field first', '先に値の欄をクリックしてください')); return; }
+  const k = b.dataset.k, u = b.dataset.u;
+  if (u !== undefined) { kpApply(+u); return; }
+  if (k === 'bs') kbuf = kbuf.slice(0, -1);
+  else if (k === 'clr') kbuf = '';
+  else if (k === 'neg') kbuf = kbuf.startsWith('-') ? kbuf.slice(1) : '-' + kbuf;
+  else if (k === '.') { if (!kbuf.includes('.')) kbuf += kbuf ? '.' : '0.'; }
+  else if (kbuf.replace(/[-.]/g, '').length < 12) kbuf += k;
+  renderEntry();
+});
+// jog: ticks are combined and applied at most about 8 times a second
+let jogAcc = 0, jogTimer = 0, jogAngle = 0;
+function jog(d) {
+  jogAngle += d * 0.26; drawJog();
+  if (!act) return;
+  jogAcc += d;
+  if (!jogTimer) jogTimer = setTimeout(() => { const n = jogAcc; jogAcc = 0; jogTimer = 0; if (n && act) { act.f.jog(n); setTimeout(renderEntry, 30); } }, 120);
+}
+function drawJog() {
+  const cv = $('jog'), {g, W, H} = fitCanvas(cv), r = Math.min(W, H) / 2 - 3, cx = W / 2, cy = H / 2;
+  g.clearRect(0, 0, W, H);
+  const gr = g.createRadialGradient(cx - r / 3, cy - r / 3, r / 5, cx, cy, r);
+  gr.addColorStop(0, '#475569'); gr.addColorStop(1, '#1e293b');
+  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+  g.strokeStyle = act ? '#f59e0b' : '#334155'; g.lineWidth = 2; g.stroke();
+  g.strokeStyle = '#0f172a'; g.lineWidth = 1;
+  for (let k = 0; k < 24; k++) { const a = jogAngle + k * Math.PI / 12; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.78, cy + Math.sin(a) * r * 0.78); g.lineTo(cx + Math.cos(a) * r * 0.95, cy + Math.sin(a) * r * 0.95); g.stroke(); }
+  g.fillStyle = '#f59e0b'; g.beginPath(); g.arc(cx + Math.cos(jogAngle) * r * 0.55, cy + Math.sin(jogAngle) * r * 0.55, r * 0.12, 0, 7); g.fill();
+}
+(function () {
+  const cv = $('jog'); let last = null;
+  cv.addEventListener('wheel', ev => { ev.preventDefault(); jog(ev.deltaY < 0 ? 1 : -1); }, {passive: false});
+  cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(); last = Math.atan2(ev.clientY - r.top - r.height / 2, ev.clientX - r.left - r.width / 2); cv.setPointerCapture(ev.pointerId); });
+  cv.addEventListener('pointermove', ev => {
+    if (last === null) return;
+    const r = cv.getBoundingClientRect(), a = Math.atan2(ev.clientY - r.top - r.height / 2, ev.clientX - r.left - r.width / 2);
+    let d = a - last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+    if (Math.abs(d) >= 0.26) { jog(d > 0 ? 1 : -1); last = a; }
+  });
+  cv.addEventListener('pointerup', () => { last = null; });
+  $('j-dn').onclick = () => jog(-1); $('j-up').onclick = () => jog(1);
+  // prevent the button from taking focus away from the active field
+  document.querySelectorAll('#kp button, .jb button').forEach(b => b.addEventListener('mousedown', ev => ev.preventDefault()));
+})();
+new ResizeObserver(drawJog).observe($('jog'));
+
+// ── Save ────────────────────────────────────────────────────────────────────
+function stamp() { const d = new Date(), p = x => String(x).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
+function download(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function settingsLines() {
+  const L = ['# ' + ($('idn').textContent || 'oscilloscope') + '  LAN ' + $('host').value, '# date ' + new Date().toISOString(),
+    '# timebase ' + tScale() + ' s/div, offset ' + tOff() + ' s, srate ' + (st[':ACQ:SRAT?'] || '') + ' Sa/s, mdepth ' + (st[':ACQ:MDEP?'] || '') + ', acquire ' + (st[':ACQ:TYPE?'] || ''),
+    '# trigger ' + (st[':TRIG:MODE?'] || '') + ' ' + (st[':TRIG:EDGE:SOUR?'] || '') + ' ' + (st[':TRIG:EDGE:SLOP?'] || '') + ' level ' + (st[':TRIG:EDGE:LEV?'] || '') + ' sweep ' + (st[':TRIG:SWE?'] || '')];
+  for (let m = 1; m <= 4; m++) if (trc[4 + m]) L.push('# M' + m + ' ' + mathLabel(m) + (isFft(m) ? '' : ', ' + trc[4 + m].scale + '/div, offset ' + trc[4 + m].offset));
+  for (let n = 1; n <= 4; n++) if (trc[n]) L.push('# CH' + n + ' ' + trc[n].scale + ' ' + unitOf(n) + '/div, offset ' + trc[n].offset + ', ' + (st[C(n) + ':COUP?'] || '') + ', probe ' + (st[C(n) + ':PROB?'] || '') + ', BW ' + (st[C(n) + ':BWL?'] || ''));
+  return L;
+}
+$('b-csv').onclick = () => {
+  const chs = [1, 2, 3, 4].filter(n => trc[n]).concat([1, 2, 3, 4].filter(m => trc[4 + m] && !isFft(m)).map(m => 4 + m));
+  const ffts = [1, 2, 3, 4].filter(m => trc[4 + m] && isFft(m));
+  if (!chs.length && !ffts.length) { logErr(tr('No waveform yet', 'まだ波形がありません')); return; }
+  const lines = settingsLines();
+  const name = n => n <= 4 ? 'CH' + n + '_' + unitOf(n) : 'M' + (n - 4);
+  if (chs.length) {
+    const base = trc[chs[0]];
+    lines.push('time_s,' + chs.map(name).join(','));
+    for (let i = 0; i < base.n; i++) lines.push([(base.xorg + i * base.xinc).toPrecision(8)].concat(chs.map(n => i < trc[n].n ? trc[n].v[i].toPrecision(6) : '')).join(','));
+  }
+  for (const m of ffts) {   // FFT results: frequency, level
+    const t = trc[4 + m], [f0, f1] = fftSpan(m), u = fftUnitV(m) ? 'Vrms' : 'dBV';
+    lines.push('', '# M' + m + ' FFT of ' + (st[M(m) + ':FFT:SOUR?'] || '') + ', window ' + (st[M(m) + ':FFT:WIND?'] || '') + ', ' + f0 + ' - ' + f1 + ' Hz', 'freq_Hz,M' + m + '_' + u);
+    for (let i = 0; i < t.n; i++) lines.push((f0 + (f1 - f0) * i / t.n).toPrecision(8) + ',' + t.v[i].toPrecision(6));
+  }
+  download('mho98_' + stamp() + '.csv', new Blob([lines.join('\n') + '\n'], {type: 'text/csv'}));
+};
+$('b-png').onclick = () => {
+  const a = $('cv'), b = $('fft'), withF = fftShown() && b.width;
+  const head = Math.round(22 * (window.devicePixelRatio || 1));
+  const c = document.createElement('canvas'); c.width = a.width; c.height = head + a.height + (withF ? b.height : 0);
+  const g = c.getContext('2d'); g.fillStyle = '#0b1220'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(a, 0, head); if (withF) g.drawImage(b, 0, head + a.height);
+  g.fillStyle = '#cbd5e1'; g.font = Math.round(head * 0.6) + 'px Consolas, monospace';
+  g.fillText($('info').textContent.replace(/\s+/g, ' ') + '   ' + new Date().toLocaleString(), 8, head * 0.75);
+  c.toBlob(bl => download('mho98_' + stamp() + '.png', bl));
+};
+let recOn = false, rec = [];
+const REC_MAX = 200000;
+function recFrame() {
+  const row = [new Date().toISOString()];
+  for (let n = 1; n <= 4; n++) { const m = lastMeas[n] || (trc[n] ? measure(trc[n]) : null); row.push(...(m ? [m.pp, m.max, m.min, m.mean, m.rms, m.freq, m.duty] : ['', '', '', '', '', '', ''])); }
+  rec.push(row); if (rec.length >= REC_MAX) stopRec();
+  $('recinfo').textContent = rec.length + tr(' rows', ' 行');
+}
+function stopRec() {
+  recOn = false; $('b-rec').style.background = '';
+  if (!rec.length) return;
+  const hdr = ['time'];
+  for (let n = 1; n <= 4; n++) for (const k of ['Vpp', 'Vmax', 'Vmin', 'Mean', 'RMS', 'Freq', 'Duty']) hdr.push('CH' + n + '_' + k);
+  const lines = settingsLines().concat([hdr.join(',')], rec.map(r => r.map(x => typeof x === 'number' ? (isFinite(x) ? x.toPrecision(6) : '') : x).join(',')));
+  download('mho98_meas_' + stamp() + '.csv', new Blob([lines.join('\n') + '\n'], {type: 'text/csv'}));
+  rec = [];
+}
+$('b-rec').onclick = () => {
+  if (recOn) { stopRec(); $('recinfo').textContent = ''; return; }
+  recOn = true; rec = []; $('b-rec').style.background = '#7f1d1d'; $('recinfo').textContent = tr('recording…', '記録中…');
+};
+
+// ── Hover help (shown by the session script after 3 s, hidden on click) ─────
+// [selector, English, Japanese]; elements that already carry data-help keep it.
+const HELP = [
+  ['#host', 'IP address or host name of the oscilloscope.\nChanging it saves it to NVS and reconnects at once.', 'オシロスコープの IP アドレスまたはホスト名。\n変更すると NVS に保存し、すぐに再接続します。'],
+  ['#port', 'SCPI raw-socket port of the oscilloscope (RIGOL: 5555).', 'オシロスコープの SCPI ソケットのポート（RIGOL は 5555）。'],
+  ['#conn', 'Connection state: browser ⇄ ESP32 ⇄ oscilloscope.', '接続状態：ブラウザ ⇄ ESP32 ⇄ オシロスコープ。'],
+  ['.toolbar a.btn', 'Back to the main menu (the capture stops when no oscilloscope page is open).', 'メインメニューに戻ります（オシロスコープのページが 1 つも開いていなければ取り込みを停止します）。'],
+  ['#info', 'Settings of the displayed channels, timebase (H), acquisition and trigger (T).', '表示中のチャンネル、時間軸（H）、取り込み、トリガ（T）の設定。'],
+  ['#tstat', 'Trigger status (:TRIGger:STATus?): TD = triggered, WAIT = waiting for a trigger, RUN, AUTO, STOP.', 'トリガ状態（:TRIGger:STATus?）：TD = トリガ成立、WAIT = トリガ待ち、RUN、AUTO、STOP。'],
+  ['.tab', 'Click: select the channel for the settings below and the voltage axis.\nSquare at the top right: show / hide the channel.', 'クリック：下の設定と電圧軸の対象チャンネルを選択します。\n右上の四角：チャンネルの表示 / 非表示。'],
+  ['#vs-dn', 'Smaller V/div (1-2-5 steps): the waveform gets larger.', 'V/div を小さくします（1-2-5 ステップ）：波形が大きくなります。'],
+  ['#vs-up', 'Larger V/div (1-2-5 steps): the waveform gets smaller.', 'V/div を大きくします（1-2-5 ステップ）：波形が小さくなります。'],
+  ['#vs', 'Vertical scale of the selected channel (:CHANnel:SCALe).\nType a value, e.g. 0.5, 500m, 2 — Enter = set, Esc = cancel.', '選択チャンネルの垂直スケール（:CHANnel:SCALe）。\n値を入力（例: 0.5、500m、2）— Enter = 設定、Esc = 取り消し。'],
+  ['#of-dn', 'Move the waveform down by 0.2 div (:CHANnel:OFFSet).', '波形を 0.2 div 下げます（:CHANnel:OFFSet）。'],
+  ['#of-up', 'Move the waveform up by 0.2 div (:CHANnel:OFFSet).', '波形を 0.2 div 上げます（:CHANnel:OFFSet）。'],
+  ['#of', 'Vertical offset of the selected channel (:CHANnel:OFFSet).\nType a value, e.g. -0.1, 200m — Enter = set.\nYou can also drag the channel marker at the left edge of the graph.', '選択チャンネルの垂直オフセット（:CHANnel:OFFSet）。\n値を入力（例: -0.1、200m）— Enter = 設定。\nグラフ左端のチャンネルマーカーのドラッグでも変更できます。'],
+  ['#of-0', 'Offset 0.', 'オフセットを 0 にします。'],
+  ['#s-coup [data-v="DC"]', 'DC coupling: DC and AC components pass.', 'DC 結合：直流・交流成分とも通します。'],
+  ['#s-coup [data-v="AC"]', 'AC coupling: the DC component is blocked.', 'AC 結合：直流成分を遮断します。'],
+  ['#s-coup [data-v="GND"]', 'GND: the input is disconnected (0 V reference line).', 'GND：入力を切り離します（0 V 基準線）。'],
+  ['#s-bwl [data-v="OFF"]', 'Full bandwidth (no limit).', '帯域制限なし（全帯域）。'],
+  ['#s-bwl [data-v="20M"]', 'Bandwidth limit 20 MHz: reduces high-frequency noise.', '帯域制限 20 MHz：高周波ノイズを減らします。'],
+  ['#s-bwl [data-v="250M"]', 'Bandwidth limit 250 MHz.', '帯域制限 250 MHz。'],
+  ['#probe', 'Probe attenuation (:CHANnel:PROBe). Set it to match the probe (e.g. 10× for a 10:1 probe) so the volts are correct.', 'プローブ減衰比（:CHANnel:PROBe）。プローブに合わせると（例: 10:1 プローブは 10×）電圧が正しく表示されます。'],
+  ['#s-imp [data-v="OMEG"]', 'Input impedance 1 MΩ (normal probes).', '入力インピーダンス 1 MΩ（通常のプローブ）。'],
+  ['#s-imp [data-v="FIFT"]', 'Input impedance 50 Ω (50 Ω coax sources). Max. 5 Vrms — asks for confirmation.', '入力インピーダンス 50 Ω（50 Ω 同軸の信号源）。最大 5 Vrms — 確認してから設定します。'],
+  ['#s-inv [data-v="0"]', 'Normal display.', '通常表示。'],
+  ['#s-inv [data-v="1"]', 'Invert the waveform (upside down).', '波形を反転（上下逆）して表示します。'],
+  ['#ts-dn', 'Faster timebase (smaller time/div, 1-2-5 steps). Mouse wheel over the graph does the same.', '時間軸を速くします（time/div を小さく、1-2-5 ステップ）。グラフ上のマウスホイールでも変更できます。'],
+  ['#ts-up', 'Slower timebase (larger time/div, 1-2-5 steps).', '時間軸を遅くします（time/div を大きく、1-2-5 ステップ）。'],
+  ['#ts', 'Horizontal scale (:TIMebase:MAIN:SCALe).\nType a value, e.g. 1u, 200u, 1m — Enter = set.', '水平スケール（:TIMebase:MAIN:SCALe）。\n値を入力（例: 1u、200u、1m）— Enter = 設定。'],
+  ['#tp-dn', 'Move the trigger point 1 div to the left (horizontal position).', 'トリガ位置を 1 div 左へ移動します（水平位置）。'],
+  ['#tp-up', 'Move the trigger point 1 div to the right (horizontal position).', 'トリガ位置を 1 div 右へ移動します（水平位置）。'],
+  ['#tp', 'Horizontal position = time of the screen centre relative to the trigger (:TIMebase:MAIN:OFFSet). Enter = set.', '水平位置 = トリガ点に対する画面中央の時刻（:TIMebase:MAIN:OFFSet）。Enter = 設定。'],
+  ['#tp-0', 'Position 0: trigger point at the screen centre.', '位置 0：トリガ点を画面中央にします。'],
+  ['#mdep', 'Memory depth (:ACQuire:MDEPth). Larger = higher sample rate at slow timebases.\nThe page always reads the 1000 screen points.', 'メモリ長（:ACQuire:MDEPth）。大きいほど遅い時間軸でもサンプルレートが高くなります。\nこのページが読むのは常に画面の 1000 点です。'],
+  ['#s-acq [data-v="NORM"]', 'Normal sampling.', '通常のサンプリング。'],
+  ['#s-acq [data-v="PEAK"]', 'Peak detect: keeps narrow pulses and the envelope.', 'ピーク検出：細いパルスや包絡線を残します。'],
+  ['#s-acq [data-v="AVER"]', 'Average of several acquisitions: lower noise, slower response.', '複数回の取り込みを平均：ノイズが減り、応答は遅くなります。'],
+  ['#s-acq [data-v="HRES"]', 'High resolution: averages neighbouring samples for more vertical resolution.', '高分解能：隣接サンプルを平均して垂直分解能を上げます。'],
+  ['#aver', 'Number of averages (Avg mode only).', '平均回数（Avg モードのときのみ）。'],
+  ['#b-edge', 'Switch the trigger type to Edge, so it can be set from this page.', 'トリガの種類をエッジに切り替え、このページから設定できるようにします。'],
+  ['#s-swe [data-v="AUTO"]', 'Auto: the waveform is shown even without a trigger.', 'オート：トリガがなくても波形を表示します。'],
+  ['#s-swe [data-v="NORM"]', 'Normal: the waveform updates only when the trigger condition is met.', 'ノーマル：トリガ条件が成立したときだけ波形を更新します。'],
+  ['#s-swe [data-v="SING"]', 'Single: capture one trigger, then stop.', 'シングル：1 回トリガしたら停止します。'],
+  ['#s-src button', 'Trigger source channel.', 'トリガソースのチャンネル。'],
+  ['#tl-dn', 'Lower the trigger level by 0.2 div.', 'トリガレベルを 0.2 div 下げます。'],
+  ['#tl-up', 'Raise the trigger level by 0.2 div.', 'トリガレベルを 0.2 div 上げます。'],
+  ['#tl', 'Trigger level (:TRIGger:EDGE:LEVel). Type a value, e.g. 1.5, 200m — Enter = set.\nYou can also drag the T marker at the right edge of the graph.', 'トリガレベル（:TRIGger:EDGE:LEVel）。値を入力（例: 1.5、200m）— Enter = 設定。\nグラフ右端の T マーカーのドラッグでも変更できます。'],
+  ['#s-tcoup [data-v="DC"]', 'Trigger coupling DC.', 'トリガ結合 DC。'],
+  ['#s-tcoup [data-v="AC"]', 'Trigger coupling AC: the DC component is blocked.', 'トリガ結合 AC：直流成分を遮断します。'],
+  ['#s-tcoup [data-v="LFR"]', 'LF reject: low-frequency components do not trigger.', '低域除去：低周波成分ではトリガしません。'],
+  ['#s-tcoup [data-v="HFR"]', 'HF reject: high-frequency noise does not trigger.', '高域除去：高周波ノイズではトリガしません。'],
+  ['#s-pers [data-v="0"]', 'Persistence off: only the newest waveform.', '残光なし：最新の波形だけを表示します。'],
+  ['#s-pers [data-v="0.25"]', 'Short persistence: older waveforms fade quickly (browser).', '短い残光：古い波形はすぐに消えます（ブラウザ）。'],
+  ['#s-pers [data-v="0.06"]', 'Long persistence: older waveforms fade slowly (browser).', '長い残光：古い波形はゆっくり消えます（ブラウザ）。'],
+  ['#s-pers [data-v="inf"]', 'Infinite persistence: all waveforms stay until CLEAR or a setting change.', '無限残光：CLEAR か設定変更まで、すべての波形を残します。'],
+  ['#s-cur [data-v="off"]', 'No cursors.', 'カーソルを表示しません。'],
+  ['#mtabs .tab', 'Click: select the math for the settings below.\nSquare at the top right: show / hide it on the oscilloscope (:MATH:DISPlay).', 'クリック：下の設定の対象にする演算を選択します。\n右上の四角：オシロスコープでの表示 / 非表示（:MATH:DISPlay）。'],
+  ['#m-op', 'Math operation of the selected math (:MATH:OPERator). FFT results are drawn in the pane below the graph, the others on the graph.\nLogic operations and A×B+C are set on the instrument.', '選択した演算の種類（:MATH:OPERator）。FFT の結果はグラフ下の画面、その他はグラフに描きます。\n論理演算と A×B+C は本体で設定してください。'],
+  ['#m-s1', 'Source A (:MATH:SOURce1).', 'ソース A（:MATH:SOURce1）。'],
+  ['#m-s2', 'Source B (:MATH:SOURce2).', 'ソース B（:MATH:SOURce2）。'],
+  ['#m-fsrc', 'Source of the FFT or filter (:MATH:FFT:SOURce).', 'FFT・フィルタのソース（:MATH:FFT:SOURce）。'],
+  ['#m-vs-dn', 'Smaller vertical scale of the math waveform (1-2-5 steps).', '演算波形の垂直スケールを小さくします（1-2-5 ステップ）。'],
+  ['#m-vs-up', 'Larger vertical scale of the math waveform (1-2-5 steps).', '演算波形の垂直スケールを大きくします（1-2-5 ステップ）。'],
+  ['#m-vs', 'Vertical scale of the math waveform (:MATH:SCALe). Enter = set.', '演算波形の垂直スケール（:MATH:SCALe）。Enter = 設定。'],
+  ['#m-of-dn', 'Move the math waveform down by 0.2 div.', '演算波形を 0.2 div 下げます。'],
+  ['#m-of-up', 'Move the math waveform up by 0.2 div.', '演算波形を 0.2 div 上げます。'],
+  ['#m-of', 'Vertical offset of the math waveform (:MATH:OFFSet). Enter = set.', '演算波形の垂直オフセット（:MATH:OFFSet）。Enter = 設定。'],
+  ['#m-of-0', 'Offset 0.', 'オフセットを 0 にします。'],
+  ['#m-inv [data-v="0"]', 'Normal display of the math waveform.', '演算波形を通常表示します。'],
+  ['#m-inv [data-v="1"]', 'Invert the math waveform.', '演算波形を反転して表示します。'],
+  ['#m-w1', 'Cut-off frequency (band: lower edge) of the filter (:MATH:FILTer:W1). Enter = set.\nRange: 0.005 … 0.5 × screen sample rate.', 'フィルタのカットオフ周波数（帯域フィルタは下限）（:MATH:FILTer:W1）。Enter = 設定。\n範囲：画面サンプルレートの 0.005〜0.5 倍。'],
+  ['#m-w2', 'Upper cut-off frequency of the band filter (:MATH:FILTer:W2). Enter = set.', '帯域フィルタの上限カットオフ周波数（:MATH:FILTer:W2）。Enter = 設定。'],
+  ['#m-win', 'FFT window (:MATH:FFT:WINDow): Hanning = general use, Flat top = accurate amplitude, Rectangle = transients, Blackman = low leakage.', 'FFT 窓関数（:MATH:FFT:WINDow）：Hanning = 一般用途、Flat top = 振幅が正確、Rectangle = 過渡波形、Blackman = 漏れが小さい。'],
+  ['#m-unit [data-v="DB"]', 'FFT vertical unit dBV (logarithmic).', 'FFT の縦軸単位 dBV（対数）。'],
+  ['#m-unit [data-v="VRMS"]', 'FFT vertical unit Vrms (linear).', 'FFT の縦軸単位 Vrms（リニア）。'],
+  ['#m-mode [data-v="NORM"]', 'FFT of every acquisition.', '取り込みごとの FFT。'],
+  ['#m-mode [data-v="AVER"]', 'Average of several FFTs (count at the right): lower noise floor.', '複数回の FFT を平均します（回数は右）：ノイズフロアが下がります。'],
+  ['#m-mode [data-v="MAXH"]', 'Max hold: keeps the highest level of every frequency.', 'マックスホールド：各周波数の最大レベルを保持します。'],
+  ['#m-avc', 'Number of FFT averages (2-1000, :MATH:FFT:AVCNt).', 'FFT の平均回数（2〜1000、:MATH:FFT:AVCNt）。'],
+  ['#m-fstart', 'FFT start frequency (:MATH:FFT:FREQuency:STARt). The stop frequency is kept. Type e.g. 0, 500, 10k — Enter = set.', 'FFT の開始周波数（:MATH:FFT:FREQuency:STARt）。終了周波数はそのまま。例: 0、500、10k — Enter = 設定。'],
+  ['#m-fstop', 'FFT stop frequency (:MATH:FFT:FREQuency:END, at least start + 10 Hz). The start frequency is kept. Enter = set.', 'FFT の終了周波数（:MATH:FFT:FREQuency:END、開始 + 10 Hz 以上）。開始周波数はそのまま。Enter = 設定。'],
+  ['#m-fcenter', 'FFT centre frequency (:MATH:FFT:HCENter). The span is kept. Enter = set.', 'FFT の中心周波数（:MATH:FFT:HCENter）。幅はそのまま。Enter = 設定。'],
+  ['#m-fspan', 'FFT frequency span (:MATH:FFT:HSCale). The centre is kept. Enter = set.', 'FFT の周波数幅（:MATH:FFT:HSCale）。中心はそのまま。Enter = 設定。'],
+  ['#fkeys [data-f="math"]', 'MATH menu: math operations and FFT of the oscilloscope (green dot = a math is shown). Press again to close.', 'MATH メニュー：オシロスコープの演算と FFT（緑の点 = 演算を表示中）。もう一度押すと閉じます。'],
+  ['#fkeys [data-f="gen"]', 'GEN menu: built-in function / arbitrary waveform generator GEN1 / GEN2 (green dot = an output is on). Press again to close.', 'GEN メニュー：内蔵ファンクション / 任意波形発生器 GEN1 / GEN2（緑の点 = 出力オン）。もう一度押すと閉じます。'],
+  ['#fkeys [data-f="disp"]', 'DISPLAY menu: persistence, cursors and update rate (browser). Press again to close.', '表示メニュー：残光・カーソル・更新レート（ブラウザ）。もう一度押すと閉じます。'],
+  ['#fkeys [data-f="save"]', 'SAVE menu: CSV, PNG and the measurement log. Press again to close.', '保存メニュー：CSV、PNG、測定ログ。もう一度押すと閉じます。'],
+  ['#fkeys [data-f="err"]', 'ERRORS: messages of the oscilloscope (:SYSTem:ERRor?) and of the connection. The red number = new messages.', 'エラー：オシロスコープ（:SYSTem:ERRor?）と接続のメッセージ。赤い数字 = 新しいメッセージ。'],
+  ['.ent', 'Active setting: its name and value; yellow = the number typed on the keypad.', 'アクティブな設定：名前と値。黄色 = テンキーで入力中の数値。'],
+  ['#kp [data-k]', 'Keypad: type a number for the active setting (click a value field first).', 'テンキー：アクティブな設定に数値を入力します（先に値の欄をクリック）。'],
+  ['#kp .u', 'Unit prefix: sets the typed number with this prefix (G = 10⁹ … n = 10⁻⁹).', '単位：入力した数値をこの接頭辞で設定します（G = 10⁹ 〜 n = 10⁻⁹）。'],
+  ['#kp .ent2', 'Set the typed number (no prefix).', '入力した数値を設定します（接頭辞なし）。'],
+  ['#jog', 'Jog dial: turn with the mouse wheel or drag it to step the active setting.', 'ジョグダイヤル：マウスホイールまたはドラッグで、アクティブな設定をステップで変更します。'],
+  ['#j-dn', 'One step down.', '1 ステップ下げます。'],
+  ['#j-up', 'One step up.', '1 ステップ上げます。'],
+  ['#g-sel button', 'Select generator 1 or 2 for the settings of this menu.', 'このメニューで設定する発生器 1 / 2 を選択します。'],
+  ['#g-out [data-v="0"]', 'Generator output off.', '発生器の出力をオフにします。'],
+  ['#g-out [data-v="1"]', 'Generator output on (:SOURce:OUTPut:STATe). Check the load before switching on.', '発生器の出力をオンにします（:SOURce:OUTPut:STATe）。接続先を確認してからオンにしてください。'],
+  ['#g-func', 'Waveform (:SOURce:FUNCtion).', '波形（:SOURce:FUNCtion）。'],
+  ['#g-imp [data-v="OMEG"]', 'High-impedance load: the amplitude is the open-circuit voltage.', '高インピーダンス負荷：振幅は開放電圧です。'],
+  ['#g-imp [data-v="FIFT"]', '50 Ω load (:SOURce:IMPedance FIFTy).', '50 Ω 負荷（:SOURce:IMPedance FIFTy）。'],
+  ['#g-freq', 'Frequency (:SOURce:FREQuency). Sine up to 100 MHz, square 20 MHz, ramp 2 MHz. Enter = set.', '周波数（:SOURce:FREQuency）。正弦波 100 MHz、方形波 20 MHz、ランプ 2 MHz まで。Enter = 設定。'],
+  ['#g-ampl', 'Amplitude Vpp (:SOURce:VOLTage:AMPLitude). The range depends on frequency and load. Enter = set.', '振幅 Vpp（:SOURce:VOLTage:AMPLitude）。範囲は周波数と負荷で変わります。Enter = 設定。'],
+  ['#g-offs', 'DC offset (:SOURce:VOLTage:OFFSet). Enter = set.', 'DC オフセット（:SOURce:VOLTage:OFFSet）。Enter = 設定。'],
+  ['#g-phas', 'Phase 0-360° (:SOURce:PHASe). Enter = set.', '位相 0〜360°（:SOURce:PHASe）。Enter = 設定。'],
+  ['#g-duty', 'Duty cycle of the square wave, 1-99 % (:SOURce:FUNCtion:SQUare:DUTY). Enter = set.', '方形波のデューティ 1〜99 %（:SOURce:FUNCtion:SQUare:DUTY）。Enter = 設定。'],
+  ['#g-symm', 'Symmetry of the ramp, 0-100 % (:SOURce:FUNCtion:RAMP:SYMMetry). Enter = set.', 'ランプの対称性 0〜100 %（:SOURce:FUNCtion:RAMP:SYMMetry）。Enter = 設定。'],
+  ['#g-mod [data-v="0"]', 'Modulation off.', '変調をオフにします。'],
+  ['#g-mod [data-v="1"]', 'Modulation on (:SOURce:MOD:STATe).', '変調をオンにします（:SOURce:MOD:STATe）。'],
+  ['#g-mtyp button', 'Modulation type: AM (amplitude), FM (frequency), PM (phase).', '変調の種類：AM（振幅）、FM（周波数）、PM（位相）。'],
+  ['#g-dev', 'AM: depth 0-120 %. FM: frequency deviation. PM: phase deviation 0-360°. Enter = set.', 'AM：深さ 0〜120 %。FM：周波数偏移。PM：位相偏移 0〜360°。Enter = 設定。'],
+  ['#g-mfreq', 'Frequency of the internal modulating waveform. Enter = set.', '内部変調波形の周波数。Enter = 設定。'],
+  ['#g-mfunc', 'Shape of the internal modulating waveform.', '内部変調波形の形。'],
+  ['#m-pknum', 'Number of peaks the oscilloscope searches for (1-15, :MATH:FFT:SEARch:NUM).', 'オシロスコープが検索するピークの数（1〜15、:MATH:FFT:SEARch:NUM）。'],
+  ['#m-pkthr', 'Peak threshold (:MATH:FFT:SEARch:THReshold): peaks below this level are ignored. Enter = set; jog = 0.1 div.', 'ピークしきい値（:MATH:FFT:SEARch:THReshold）：これより低いピークは無視します。Enter = 設定、ジョグ = 0.1 div。'],
+  ['#m-pkexc', 'Peak excursion (:MATH:FFT:SEARch:EXCursion): how far a peak must rise above its surroundings (0 … 8 div). Enter = set.', 'ピークエクスカーション（:MATH:FFT:SEARch:EXCursion）：ピークが周囲からどれだけ上がっている必要があるか（0〜8 div）。Enter = 設定。'],
+  ['#m-pkord button', 'Order of the peak list: by level (largest first) or by frequency (:MATH:FFT:SEARch:ORDer).', 'ピーク一覧の並び順：レベル順（大きい順）または周波数順（:MATH:FFT:SEARch:ORDer）。'],
+  ['#m-pklist', 'Peak table of the oscilloscope (:MATH:FFT:SEARch:RES?), read once a second. The same peaks are marked in the FFT pane.', 'オシロスコープのピーク一覧（:MATH:FFT:SEARch:RES?）、1 秒ごとに読み出し。FFT 画面にも同じピークを表示します。'],
+  ['#m-ffull', 'Full range: 0 Hz … half the sample rate. Double-clicking the FFT pane does the same.', '全域：0 Hz 〜 サンプルレートの半分。FFT 画面のダブルクリックでも同じです。'],
+  ['#m-fs-dn', 'Smaller FFT vertical scale (1-2-5 steps).', 'FFT の縦軸スケールを小さくします（1-2-5 ステップ）。'],
+  ['#m-fs-up', 'Larger FFT vertical scale (1-2-5 steps).', 'FFT の縦軸スケールを大きくします（1-2-5 ステップ）。'],
+  ['#m-fscal', 'FFT vertical scale per division (:MATH:FFT:SCALe). Enter = set.', 'FFT の 1 div あたりの縦軸スケール（:MATH:FFT:SCALe）。Enter = 設定。'],
+  ['#m-fo-dn', 'Move the spectrum down by 1 div (:MATH:FFT:OFFSet).', 'スペクトラムを 1 div 下げます（:MATH:FFT:OFFSet）。'],
+  ['#m-fo-up', 'Move the spectrum up by 1 div (:MATH:FFT:OFFSet).', 'スペクトラムを 1 div 上げます（:MATH:FFT:OFFSet）。'],
+  ['#m-foffs', 'FFT vertical offset (:MATH:FFT:OFFSet). Enter = set.', 'FFT の縦軸オフセット（:MATH:FFT:OFFSet）。Enter = 設定。'],
+  ['#m-sear [data-v="0"]', 'Peak search off.', 'ピーク検索をオフにします。'],
+  ['#m-sear [data-v="1"]', 'Peak search of the oscilloscope (:MATH:FFT:SEARch): numbered markers and the table in the FFT pane (read once a second).', 'オシロスコープのピーク検索（:MATH:FFT:SEARch）：FFT 画面に番号付きマーカーと一覧を表示します（1 秒ごとに読み出し）。'],
+  ['#fft', 'FFT computed by the oscilloscope (MATH, 1000 points of its spectrum display).\nWheel = zoom around the mouse, drag = move the range, double-click = full range.', 'オシロスコープが計算した FFT（MATH、スペクトラム表示の 1000 点）。\nホイール = マウス位置を中心にズーム、ドラッグ = 範囲を移動、ダブルクリック = 全域。'],
+  ['#meas', 'Measurements of every displayed channel, computed in the browser from the screen data.\n— = not measurable (e.g. Freq / Period / Duty need two edges on the screen).', '表示中の各チャンネルの測定値（画面データからブラウザで計算）。\n— = 測定できません（例: 周波数・周期・デューティは画面に 2 つ以上のエッジが必要）。'],
+  ['#log', 'Errors reported by the oscilloscope (:SYSTem:ERRor?) and connection messages. *CLS clears them.', 'オシロスコープのエラー（:SYSTem:ERRor?）と接続メッセージ。*CLS で消去します。'],
+];
+for (const [sel, en, ja] of HELP) document.querySelectorAll(sel).forEach(el => {
+  if (!el.hasAttribute('data-help')) { el.setAttribute('data-help', en); el.setAttribute('data-help-ja', ja); }
+});
+
+renderPanel(); renderMeas();
+// The loop is re-armed first: an error while drawing (e.g. a garbled reply) must not stop the display.
+let lastDrawErr = 0;
+function pageErr(where, e) {
+  console.error(where, e);
+  if (Date.now() - lastDrawErr > 5000) { lastDrawErr = Date.now(); logErr(where + ': ' + (e && e.message || e)); }
+}
+(function loop() { requestAnimationFrame(loop); if (dirty) { dirty = false; try { draw(); } catch (e) { pageErr('draw', e); } } })();
+connect();
+</script>
+</body></html>

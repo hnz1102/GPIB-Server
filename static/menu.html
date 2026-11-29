@@ -8,7 +8,7 @@ body{font-family:'Segoe UI',Arial,sans-serif;background:#111827;color:#e2e8f0;mi
 header{display:flex;align-items:center;gap:12px;padding:14px 0 18px;flex-wrap:wrap}
 header h1{color:#f87171;font-size:1.4em;letter-spacing:.05em;margin-right:auto}
 header h1 small{font-size:.55em;color:#94a3b8;font-weight:400;margin-left:6px}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
 .tiles.sys{grid-template-columns:repeat(2,1fr)}
 @media (max-width:760px){.tiles,.tiles.sys{grid-template-columns:1fr}}
 .grp{font-size:.75em;color:#64748b;letter-spacing:.12em;text-transform:uppercase;font-weight:700;margin:18px 2px 8px}
@@ -25,6 +25,7 @@ header h1 small{font-size:.55em;color:#94a3b8;font-weight:400;margin-left:6px}
 .t-psu{border-left:5px solid #f59e0b}.t-psu:hover{border-color:#f59e0b}
 .t-cfg{border-left:5px solid #94a3b8}.t-cfg:hover{border-color:#94a3b8}
 .t-dmm{border-left:5px solid #a78bfa}.t-dmm:hover{border-color:#a78bfa}
+.t-osc{border-left:5px solid #facc15}.t-osc:hover{border-color:#facc15}
 .sub{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .sub a{flex:1;min-width:160px;padding:12px;border-radius:8px;text-align:center;text-decoration:none;font-weight:700;font-size:.9em;color:#e2e8f0;border:1px solid #2d4a6a}
 .sub a:hover{filter:brightness(1.2)}
@@ -56,6 +57,12 @@ header h1 small{font-size:.55em;color:#94a3b8;font-weight:400;margin-left:6px}
     <div class="tt" data-ja="デジタルマルチメータ">Digital Multimeter</div>
     <div class="ds" data-ja="HP 34401A — DC/AC 電圧・電流、抵抗、周波数、統計、トレンド">HP 34401A — DC/AC V &amp; I, resistance, frequency, statistics, trend</div>
     <div class="st" id="s-dmm"></div>
+  </a>
+  <a class="tile t-osc" href="/osc">
+    <div class="ic">&#x1F4C9;</div>
+    <div class="tt" data-ja="オシロスコープ（LAN）">Oscilloscope (LAN)</div>
+    <div class="ds" data-ja="RIGOL MHO98 — 4 チャンネル波形、MATH・FFT、測定・カーソル・残光表示">RIGOL MHO98 — 4-channel waveforms, MATH / FFT, measurements, cursors, persistence</div>
+    <div class="st" id="s-osc"></div>
   </a>
 </div>
 <div class="grp" data-ja="システム">System</div>
@@ -92,6 +99,9 @@ header h1 small{font-size:.55em;color:#94a3b8;font-weight:400;margin-left:6px}
       var s = document.getElementById('s-spec');
       s.innerHTML = 'GPIB {{SA_ADDR}} &nbsp;<span class="dot' + (d.spectrum_running ? ' on' : '') + '"></span>' +
         (d.spectrum_running ? tr('Capturing', '取り込み中') : tr('Stopped', '停止中'));
+      var o = document.getElementById('s-osc'), host = '{{OSC_HOST}}';
+      o.innerHTML = (host ? 'LAN ' + host : tr('Address not set', 'アドレス未設定')) + ' &nbsp;<span class="dot' + (d.osc_connected ? ' on' : '') + '"></span>' +
+        (d.osc_running ? tr('Capturing', '取り込み中') : d.osc_connected ? tr('Connected', '接続中') : tr('Idle', '待機中'));
     }).catch(function () {});
   }
   update();

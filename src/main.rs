@@ -15,6 +15,7 @@ mod httpserver;
 mod btn_ctrl;
 mod boot_log;
 mod mini_display;
+mod oscope;
 
 #[toml_cfg::toml_config]
 pub struct Config {
@@ -64,6 +65,11 @@ pub struct Config {
     psu_addr: &'static str,
     #[default("22")]
     dmm_addr: &'static str,
+    /// LAN oscilloscope (RIGOL MHO98): host name or IP address; empty = not set.
+    #[default("")]
+    osc_host: &'static str,
+    #[default("5555")]
+    osc_port: &'static str,
 }
 
 fn main() {
@@ -116,6 +122,8 @@ fn main() {
         sa_addr:       httpserver::norm_addr(CONFIG.sa_addr, "30"),
         psu_addr:      httpserver::norm_addr(CONFIG.psu_addr, "2"),
         dmm_addr:      httpserver::norm_addr(CONFIG.dmm_addr, "22"),
+        osc_host:      if oscope::host_ok(CONFIG.osc_host) { CONFIG.osc_host.trim().to_string() } else { String::new() },
+        osc_port:      httpserver::norm_port(CONFIG.osc_port, "5555"),
     };
     let mut nvs_config = httpserver::load_config(cfg_defaults.clone());
 
@@ -220,6 +228,9 @@ fn main() {
     if wifi_dev.is_ok() {
         wifi::start_wifi_monitor_thread(15, 30);
     }
+
+    // LAN oscilloscope thread (RIGOL MHO98 over SCPI raw socket); connects on demand.
+    oscope::start(&nvs_config.osc_host, nvs_config.osc_port.parse().unwrap_or(oscope::DEFAULT_PORT));
 
     // Start HTTP config server (login protected, NVS-backed settings)
     let config_state = httpserver::ConfigState::new(nvs_config.clone(), cfg_defaults, dev_status.clone());

@@ -29,3 +29,8 @@ gpib_addr = "1"      # terminal / SSH (++addr) address at power-up
 sa_addr   = "30"     # ADVANTEST R3267 spectrum analyzer (/spectrum)
 psu_addr  = "2"      # HP 6612B DC power supply (/psu)
 dmm_addr  = "22"     # HP 34401A multimeter (/dmm)
+
+# LAN oscilloscope (RIGOL MHO98, /osc page): host name or IP address and the
+# SCPI raw-socket port. Empty host = not set (enter it on /config or /osc).
+osc_host  = ""
+osc_port  = "5555"
