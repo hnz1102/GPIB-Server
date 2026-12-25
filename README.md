@@ -68,6 +68,12 @@ replies; the other pages show the live device (Wi-Fi name and passwords replaced
 
 ## Release History
 
+### v0.2.1
+
+- Oscilloscope page: the FFT level unit is shown as **dBm** or **dBV**, matching the
+  instrument (it was always labelled dBV; the values themselves were correct). This
+  applies to the axis, unit button, peak table, threshold and the CSV column name.
+
 ### v0.2.0
 
 - Added the LAN oscilloscope page `/osc` for the RIGOL MHO98 (`src/oscope.rs`, `static/osc.html`).
@@ -422,7 +428,7 @@ Disconnect an interactive session with **Enter**, then **`~.`**
 
 ```
 $ ssh -tt admin@192.168.0.200 gpib
-Connected to ESP32-S3 GPIB-Server v0.2.0 [gpib].
+Connected to ESP32-S3 GPIB-Server v0.2.1 [gpib].
 Type ++help for commands. Disconnect: Enter then ~.
 
 ++addr 22
@@ -515,7 +521,7 @@ cat flash_images/app_gpib-server.bin | ssh admin@192.168.0.200 update
 | `/logout` | GET | Logout |
 | `/` | GET | Main menu: Status, Spectrum Analyzer, DC Power Supply, Multimeter, Oscilloscope, Configuration, GPIB terminal, logout (auth required) |
 | `/status` | GET | Device status (IP, Wi-Fi, chip temperature, uptime, GPIB, spectrum capture, SSH sessions) and boot / diagnostic log (auth required) |
-| `/config` | GET | Configuration page: Wi-Fi, network, Syslog, authentication, NTP; save / defaults / reboot (auth required) |
+| `/config` | GET | Configuration page: Wi-Fi, network, Syslog, authentication, GPIB addresses, oscilloscope (LAN) address, NTP; save / defaults / reboot (auth required) |
 | `/terminal` | GET | Browser GPIB terminal (auth required) |
 | `/spectrum` | GET | R3267 real-time spectrum view (auth required) |
 | `/psu` | GET | DC power supply (HP 6612B) control page (auth required) |
@@ -536,14 +542,16 @@ cat flash_images/app_gpib-server.bin | ssh admin@192.168.0.200 update
 
 ![Main menu](doc/web_menu.png)
 
-After login the **main menu** opens. Each page (status, spectrum view, power
-supply, configuration, terminal) has a **← Main menu** button that returns to it.
+After login the **main menu** opens. It has a tile for each instrument (spectrum
+analyzer, power supply, multimeter, LAN oscilloscope) showing its GPIB address or
+LAN host and capture state, plus Status, Configuration and the GPIB terminal.
+Each page has a **← Main menu** button that returns to it.
 
 The browser terminal behaves like the interactive SSH console (echo +
 auto-read). It shares the GPIB interpreter with any SSH sessions.
 
-**Language.** Every page (login, configuration, terminal, spectrum view) can be
-shown in English or Japanese. Use the **EN | 日本語** switch in the page header.
+**Language.** Every page (login, status, configuration, terminal, spectrum view,
+power supply, multimeter, oscilloscope) can be shown in English or Japanese. Use the **EN | 日本語** switch in the page header.
 The choice is stored in the browser (localStorage); the default follows the
 browser language. Hover help and messages follow the same setting. The R3267
 front-panel key names (FREQ, Center, Ref Level, …) stay in English, as on the
@@ -667,7 +675,7 @@ use STOP / SINGLE for a coherent set.
 | Trigger | Edge trigger: sweep, source, slope, level (± steps, typed, or **50 %** = middle of the source waveform, computed in the browser), coupling. Other trigger types are shown and can be switched to Edge | `:TRIG:SWE` `:TRIG:EDGE:SOUR` `:SLOP` `:LEV` `:TRIG:COUP` `:TRIG:MODE` |
 | Graph | Drag a channel marker (left) = offset, the T marker (right) = trigger level; wheel = time/div, Shift+wheel = V/div; hover shows time and the value of every channel | — |
 | Measurements (browser) | Vpp, Vmax, Vmin, mean, RMS, frequency, period, +duty, rise / fall (10-90 %, top / base = median of the samples above / below the middle) for every displayed channel | — |
-| Math / FFT (instrument) | MATH1-4: on/off, operator, sources A / B, scale, offset, invert, filter cut-off. FFT: source, window, unit dBV / Vrms, mode Normal / Average (count) / Max hold, frequency **start**, **stop**, **center** and **span**, each sent as its own command so the instrument keeps the other value of the pair (start keeps stop, center keeps span …), **Full** = 0 … half the sample rate, vertical scale / offset, peak search with number of peaks (1-15), threshold, excursion and order by level / frequency; the peak table is read every second and shown in the menu and in the FFT pane. FFT results are drawn below the graph (wheel = zoom, drag = move, double-click = full range), the other math waveforms on the graph and in the measurement table | `:MATHn:DISP` `:OPER` `:SOUR1` `:SOUR2` `:SCAL` `:OFFS` `:INV` `:FILT:W1/W2` `:FFT:SOUR` `:WIND` `:UNIT` `:MODE` `:AVCN` `:FREQ:STAR` `:FREQ:END` `:SCAL` `:OFFS` `:SEAR:ENAB` `:SEAR:RES?` |
+| Math / FFT (instrument) | MATH1-4: on/off, operator, sources A / B, scale, offset, invert, filter cut-off. FFT: source, window, unit dBm / dBV (50 Ω / 1 MΩ input) or Vrms, mode Normal / Average (count) / Max hold, frequency **start**, **stop**, **center** and **span**, each sent as its own command so the instrument keeps the other value of the pair (start keeps stop, center keeps span …), **Full** = 0 … half the sample rate, vertical scale / offset, peak search with number of peaks (1-15), threshold, excursion and order by level / frequency; the peak table is read every second and shown in the menu and in the FFT pane. FFT results are drawn below the graph (wheel = zoom, drag = move, double-click = full range), the other math waveforms on the graph and in the measurement table | `:MATHn:DISP` `:OPER` `:SOUR1` `:SOUR2` `:SCAL` `:OFFS` `:INV` `:FILT:W1/W2` `:FFT:SOUR` `:WIND` `:UNIT` `:MODE` `:AVCN` `:FREQ:STAR` `:FREQ:END` `:SCAL` `:OFFS` `:SEAR:ENAB` `:SEAR:RES?` |
 | Cursors / persistence (browser) | Time cursors X1 / X2 (Δt, 1/Δt and every channel at both cursors) or voltage cursors Y1 / Y2; persistence short / long / infinite | — |
 | Generator (GEN) | Built-in function / arbitrary waveform generator GEN1 / GEN2: output on/off, waveform (sine, square, ramp, noise, DC, arbitrary, exp. rise / fall, ECG, Gaussian, Lorentz, haversine, sinc), frequency, amplitude, offset, phase, duty (square), symmetry (ramp), HighZ / 50 Ω, AM / FM / PM modulation (depth or deviation, internal frequency and waveform) | `:SOURn:OUTP:STAT` `:FUNC` `:FREQ` `:VOLT:AMPL` `:VOLT:OFFS` `:PHAS` `:FUNC:SQU:DUTY` `:FUNC:RAMP:SYMM` `:IMP` `:MOD:STAT` `:MOD:TYP` `:MOD:AM:DEPT` `:MOD:FM:DEV` `:MOD:PM:DEV` `:MOD:…:INT:FREQ` `:MOD:…:INT:FUNC` |
 | Save (browser) | **CSV** (time and every displayed channel, settings in `#` lines), **PNG** (graph and FFT), **Log meas.** (measurements of every frame to CSV) | — |
@@ -681,7 +689,10 @@ use STOP / SINGLE for a coherent set.
 - The FFT is computed by the oscilloscope from its acquisition memory; the page reads
   the 1000 points of its spectrum display (`:WAV:SOUR MATHn`, NORMal mode). They span
   `:FFT:FREQ:STARt` … `END`; the level is `(raw − YORigin − YREFerence) × YINCrement` in
-  the FFT unit (dBV or Vrms), and scale / offset = YINCrement × 7500 / YORigin × YINCrement.
+  the FFT unit (dBm, dBV or Vrms), and scale / offset = YINCrement × 7500 / YORigin × YINCrement.
+- `:FFT:UNIT?` returns only `DB` for both dBm and dBV. The page takes the unit from the
+  peak search result (e.g. `3.658dBm`) when it is available, otherwise from the input
+  impedance of the FFT source channel: 50 Ω = dBm, 1 MΩ = dBV.
 - Logic operations (AND, OR, XOR, NOT) and A×B+C are shown but must be set on the instrument.
 - The oscilloscope's SCPI output queue is shared by all its connections. Do not use
   another SCPI client (Web Control's SCPI panel, a PC script) at the same time:
@@ -835,7 +846,7 @@ For PC-side capture to CSV, see [`tools/r3267_capture.py`](tools/r3267_capture.p
 
 | Component / Library | Version | License | Purpose |
 |---------------------|---------|---------|---------|
-| **gpib-server** (this project) | 0.2.0 | MIT | Firmware (Rust) |
+| **gpib-server** (this project) | 0.2.1 | MIT | Firmware (Rust) |
 | **ssh_bridge** component | 0.2.0 | MIT | SSH server C wrapper |
 | esp-idf-hal | 0.45 | MIT / Apache-2.0 | ESP32-S3 hardware abstraction |
 | esp-idf-svc | 0.51 | MIT / Apache-2.0 | Wi-Fi, HTTP server, SNTP, etc. |

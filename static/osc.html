@@ -201,7 +201,7 @@ input.act{outline:2px solid #f59e0b;outline-offset:1px}
      </div>
      <div class="kv m-fft">
       <div class="k m-fft" data-ja="窓関数">Window</div><div class="m-fft"><select id="m-win"><option value="RECT">Rectangle</option><option value="BLAC">Blackman</option><option value="HANN">Hanning</option><option value="HAMM">Hamming</option><option value="FLAT">Flat top</option><option value="TRI">Triangle</option></select></div>
-      <div class="k m-fft" data-ja="単位">Unit</div><div class="seg m-fft" id="m-unit"><button data-v="DB">dBV</button><button data-v="VRMS">Vrms</button></div>
+      <div class="k m-fft" data-ja="単位">Unit</div><div class="seg m-fft" id="m-unit"><button data-v="DB">dB</button><button data-v="VRMS">Vrms</button></div>
       <div class="k m-fft" data-ja="モード">Mode</div><div class="row m-fft"><span class="seg" id="m-mode" style="flex:1"><button data-v="NORM">Normal</button><button data-v="AVER">Avg</button><button data-v="MAXH">Max hold</button></span><input id="m-avc" type="number" min="2" max="1000" style="width:64px"></div>
       <div class="k m-fft" data-ja="縦軸/div">Scale/div</div><div class="num m-fft"><button id="m-fs-dn">&#x2212;</button><input id="m-fscal" type="text"><button id="m-fs-up">+</button></div>
       <div class="k m-fft" data-ja="オフセット">Offset</div><div class="num m-fft"><button id="m-fo-dn">&#x2212;</button><input id="m-foffs" type="text"><button id="m-fo-up">+</button></div>
@@ -635,7 +635,7 @@ onEnter('vs', x => setScale(selCh, x)); onEnter('of', x => setOffset(selCh, x));
 onEnter('ts', setTScale); onEnter('tp', setTOff); onEnter('tl', setLevel);
 segOn('s-coup', v => cmd([C(selCh) + ':COUP ' + v], [C(selCh) + ':COUP?']));
 segOn('s-bwl', v => cmd([C(selCh) + ':BWL ' + v], [C(selCh) + ':BWL?']));
-segOn('s-imp', v => { if (v === 'FIFT' && !confirm(tr('Set 50 Ω input? Do not apply more than 5 Vrms.', '50 Ω 入力にしますか？ 5 Vrms を超える電圧を加えないでください。'))) return; cmd([C(selCh) + ':IMP ' + v], [C(selCh) + ':IMP?', C(selCh) + ':SCAL?', C(selCh) + ':OFFS?']); });
+segOn('s-imp', v => { if (v === 'FIFT' && !confirm(tr('Set 50 Ω input? Do not apply more than 5 Vrms.', '50 Ω 入力にしますか？ 5 Vrms を超える電圧を加えないでください。'))) return; for (let m = 1; m <= 4; m++) st[M(m) + ':FFT:SEAR:RES?'] = ''; cmd([C(selCh) + ':IMP ' + v], [C(selCh) + ':IMP?', C(selCh) + ':SCAL?', C(selCh) + ':OFFS?']); });
 segOn('s-inv', v => cmd([C(selCh) + ':INV ' + (v === '1' ? 'ON' : 'OFF')], [C(selCh) + ':INV?']));
 $('probe').onchange = () => cmd([C(selCh) + ':PROB ' + $('probe').value], [C(selCh) + ':PROB?', C(selCh) + ':SCAL?', C(selCh) + ':OFFS?', ':TRIG:EDGE:LEV?']);
 $('mdep').onchange = () => cmd([':ACQ:MDEP ' + $('mdep').value], [':ACQ:MDEP?', ':ACQ:SRAT?']);
@@ -959,7 +959,18 @@ function mathLabel(m) {
 }
 function fftSpan(m) { return [parseFloat(st[M(m) + ':FFT:FREQ:STAR?']), parseFloat(st[M(m) + ':FFT:FREQ:END?'])]; }
 function fftUnitV(m) { return st[M(m) + ':FFT:UNIT?'] === 'VRMS'; }
-function fmtLevel(m, v, d) { return fftUnitV(m) ? si(v, 'Vrms', d || 4) : (isFinite(v) ? v.toFixed(2) + ' dBV' : '—'); }
+// ":FFT:UNIT DB" is dBm or dBV and the query does not tell which. The peak search result
+// carries the unit (polled for the selected math only); otherwise 50 Ω input = dBm, 1 MΩ = dBV.
+function fftDbUnit(m) {
+  const q = k => st[M(m) + k];
+  if (m === selMath && mShown(m) && q(':FFT:SEAR:ENAB?') === '1') {
+    const r = /dB(m|V)\b/i.exec(q(':FFT:SEAR:RES?') || '');
+    if (r) return r[1].toLowerCase() === 'm' ? 'dBm' : 'dBV';
+  }
+  const s = /^CHAN([1-4])/.exec(q(':FFT:SOUR?') || ''), imp = s ? st[C(s[1]) + ':IMP?'] || '' : '';
+  return /^FIFT/.test(imp) ? 'dBm' : /^OMEG/.test(imp) ? 'dBV' : 'dB';   // dB: math source or not read yet
+}
+function fmtLevel(m, v, d) { return fftUnitV(m) ? si(v, 'Vrms', d || 4) : (isFinite(v) ? v.toFixed(2) + ' ' + fftDbUnit(m) : '—'); }
 // peak table of the scope's peak search: "1,764.111Hz,3.27dBV;2,3.08224kHz,-6.357dBV;…"
 function peaks(m) {
   return (st[M(m) + ':FFT:SEAR:RES?'] || '').split(';').map(r => r.split(',')).filter(a => a.length >= 3).map(a => ({
@@ -985,6 +996,7 @@ function peaks(m) {
   for (const id of ['m-s1', 'm-s2', 'm-fsrc']) for (const v of SRCS) { const o = document.createElement('option'); o.value = v; o.textContent = srcName(v); $(id).appendChild(o); }
 })();
 
+let fftUnits = '';
 function renderMath() {
   for (let m = 1; m <= 4; m++) {
     const tab = document.querySelector('.tab[data-m="' + m + '"]');
@@ -1004,7 +1016,7 @@ function renderMath() {
   put('m-vs', si(parseFloat(q(':SCAL?')), '/div', 4)); put('m-of', si(parseFloat(q(':OFFS?')), '', 4));
   segSel('m-inv', q(':INV?'));
   put('m-w1', si(parseFloat(q(':FILT:W1?')), 'Hz', 4)); put('m-w2', si(parseFloat(q(':FILT:W2?')), 'Hz', 4));
-  put('m-win', q(':FFT:WIND?') || 'HANN'); segSel('m-unit', q(':FFT:UNIT?')); segSel('m-mode', q(':FFT:MODE?'));
+  put('m-win', q(':FFT:WIND?') || 'HANN'); segSel('m-unit', q(':FFT:UNIT?')); document.querySelector('#m-unit [data-v="DB"]').textContent = fftDbUnit(m); segSel('m-mode', q(':FFT:MODE?'));
   put('m-avc', q(':FFT:AVCN?') || ''); $('m-avc').disabled = q(':FFT:MODE?') !== 'AVER';
   const [f0, f1] = fftSpan(m);
   const fc = parseFloat(q(':FFT:HCEN?')), fsp = parseFloat(q(':FFT:HSC?'));
@@ -1026,6 +1038,7 @@ function renderMath() {
       : '<span class="hint">' + tr('No peaks found (check threshold / excursion)', 'ピークなし（しきい値・エクスカーションを確認）') + '</span>';
   }
   $('mtitle').textContent = op ? 'M' + m + ' ' + mathLabel(m) + (mShown(m) ? '' : tr(' (off)', '（非表示）')) : '';
+  const du = [1, 2, 3, 4].map(fftDbUnit).join(); if (du !== fftUnits) { fftUnits = du; dirty = true; }   // axis unit, also while stopped
   const fv = fftShown();
   if (($('fftwrap').style.display === 'block') !== fv) { $('fftwrap').style.display = fv ? 'block' : 'none'; dirty = true; }
 }
@@ -1035,7 +1048,7 @@ const ALLM = () => mathBaseQ(selMath).concat(mathQ(selMath));
 $('m-op').onchange = () => cmd([MM() + ':OPER ' + $('m-op').value], ALLM());
 $('m-s1').onchange = () => cmd([MM() + ':SOUR1 ' + $('m-s1').value], [MM() + ':SOUR1?', MM() + ':SCAL?', MM() + ':OFFS?']);
 $('m-s2').onchange = () => cmd([MM() + ':SOUR2 ' + $('m-s2').value], [MM() + ':SOUR2?', MM() + ':SCAL?', MM() + ':OFFS?']);
-$('m-fsrc').onchange = () => cmd([MM() + ':FFT:SOUR ' + $('m-fsrc').value], ALLM());
+$('m-fsrc').onchange = () => { st[MM() + ':FFT:SEAR:RES?'] = ''; cmd([MM() + ':FFT:SOUR ' + $('m-fsrc').value], ALLM()); };
 function setMScale(x) { if (x > 0) cmd([MM() + ':SCAL ' + numArg(x)], [MM() + ':SCAL?', MM() + ':OFFS?']); }
 function setMOffs(x) { if (isFinite(x)) cmd([MM() + ':OFFS ' + numArg(x)], [MM() + ':OFFS?']); }
 $('m-vs-dn').onclick = () => setMScale(step125(parseFloat(st[MM() + ':SCAL?']), -1));
@@ -1134,7 +1147,7 @@ function drawFft() {
   if (isFinite(A0) && isFinite(A1)) for (let k = 0; k <= 10; k += 2) g.fillText(si(A0 + (A1 - A0) * k / 10, 'Hz', 4), L + pw * k / 10, T + ph + 16);
   if (!ta) { g.fillText(tr('FFT: waiting for data…', 'FFT: データ待ち…'), L + pw / 2, T + ph / 2); return; }
   g.textAlign = 'right'; g.fillStyle = MCOL[am];
-  for (let k = 0; k <= 8; k += 2) { const v = (4 - k) * ta.scale - ta.offset; g.fillText(fftUnitV(am) ? si(v, 'V', 3) : v.toFixed(ta.scale >= 10 ? 0 : 1) + ' dBV', L - 6, T + ph * k / 8 + 4); }
+  for (let k = 0; k <= 8; k += 2) { const v = (4 - k) * ta.scale - ta.offset; g.fillText(fftUnitV(am) ? si(v, 'V', 3) : v.toFixed(ta.scale >= 10 ? 0 : 1) + ' ' + fftDbUnit(am), L - 6, T + ph * k / 8 + 4); }
   const X = f => L + pw * (f - A0) / (A1 - A0), Y = (t, v) => T + ph * (0.5 - (v + t.offset) / t.scale / 8);
   g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
   for (const m of ms) {
@@ -1365,7 +1378,7 @@ $('b-csv').onclick = () => {
     for (let i = 0; i < base.n; i++) lines.push([(base.xorg + i * base.xinc).toPrecision(8)].concat(chs.map(n => i < trc[n].n ? trc[n].v[i].toPrecision(6) : '')).join(','));
   }
   for (const m of ffts) {   // FFT results: frequency, level
-    const t = trc[4 + m], [f0, f1] = fftSpan(m), u = fftUnitV(m) ? 'Vrms' : 'dBV';
+    const t = trc[4 + m], [f0, f1] = fftSpan(m), u = fftUnitV(m) ? 'Vrms' : fftDbUnit(m);
     lines.push('', '# M' + m + ' FFT of ' + (st[M(m) + ':FFT:SOUR?'] || '') + ', window ' + (st[M(m) + ':FFT:WIND?'] || '') + ', ' + f0 + ' - ' + f1 + ' Hz', 'freq_Hz,M' + m + '_' + u);
     for (let i = 0; i < t.n; i++) lines.push((f0 + (f1 - f0) * i / t.n).toPrecision(8) + ',' + t.v[i].toPrecision(6));
   }
@@ -1478,7 +1491,7 @@ const HELP = [
   ['#m-w1', 'Cut-off frequency (band: lower edge) of the filter (:MATH:FILTer:W1). Enter = set.\nRange: 0.005 … 0.5 × screen sample rate.', 'フィルタのカットオフ周波数（帯域フィルタは下限）（:MATH:FILTer:W1）。Enter = 設定。\n範囲：画面サンプルレートの 0.005〜0.5 倍。'],
   ['#m-w2', 'Upper cut-off frequency of the band filter (:MATH:FILTer:W2). Enter = set.', '帯域フィルタの上限カットオフ周波数（:MATH:FILTer:W2）。Enter = 設定。'],
   ['#m-win', 'FFT window (:MATH:FFT:WINDow): Hanning = general use, Flat top = accurate amplitude, Rectangle = transients, Blackman = low leakage.', 'FFT 窓関数（:MATH:FFT:WINDow）：Hanning = 一般用途、Flat top = 振幅が正確、Rectangle = 過渡波形、Blackman = 漏れが小さい。'],
-  ['#m-unit [data-v="DB"]', 'FFT vertical unit dBV (logarithmic).', 'FFT の縦軸単位 dBV（対数）。'],
+  ['#m-unit [data-v="DB"]', 'FFT vertical unit in dB (logarithmic): dBm with a 50 Ω input, dBV with a 1 MΩ input.', 'FFT の縦軸単位 dB（対数）：50 Ω 入力では dBm、1 MΩ 入力では dBV。'],
   ['#m-unit [data-v="VRMS"]', 'FFT vertical unit Vrms (linear).', 'FFT の縦軸単位 Vrms（リニア）。'],
   ['#m-mode [data-v="NORM"]', 'FFT of every acquisition.', '取り込みごとの FFT。'],
   ['#m-mode [data-v="AVER"]', 'Average of several FFTs (count at the right): lower noise floor.', '複数回の FFT を平均します（回数は右）：ノイズフロアが下がります。'],
