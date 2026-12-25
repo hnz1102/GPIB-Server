@@ -17,5 +17,6 @@
 # Third-party datasheets
 /*.pdf
 
-# Build output (embeds cfg.toml credentials) — build with build-flash-images.sh
+# Build output (local builds embed cfg.toml credentials) — release images: build-flash-images.sh
 /flash_images/*.bin
+/flash_images/SHA256SUMS_*.txt

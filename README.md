@@ -370,17 +370,30 @@ reset (or re-plug USB), then release BOOT.
 ### Images for distribution / OTA
 
 ```bash
-# Merged full-flash image (write at offset 0x0)
-cargo espflash save-image --release --merge --chip esp32s3 flash_images/flash_gpib-server.bin
-
-# App-only image for `ssh … update` (OTA)
-cargo espflash save-image --release --chip esp32s3 flash_images/app_gpib-server.bin
+./build-flash-images.sh
 ```
 
-Always write the merged image at **offset 0x0**:
+The script writes these files to `flash_images/` (`<ver>` is the version in `Cargo.toml`):
+
+| File | Use |
+|------|-----|
+| `flash_gpib-server_v<ver>.bin` | Merged full-flash image (write at offset 0x0) |
+| `app_gpib-server_v<ver>.bin` | App-only image for `ssh … update` (OTA) |
+| `SHA256SUMS_gpib-server_v<ver>.txt` | Checksums of both images |
+
+Release images are built with `cfg.toml.example`, not your own `cfg.toml`, so they
+do not contain your credentials. Your `cfg.toml` is restored when the script ends.
+
+Always write the merged image at **offset 0x0**. This erases the settings saved in NVS:
 
 ```bash
-espflash write-bin 0x0 flash_images/flash_gpib-server.bin
+espflash write-bin 0x0 flash_images/flash_gpib-server_v<ver>.bin
+```
+
+To build an OTA image with your own `cfg.toml` defaults:
+
+```bash
+cargo espflash save-image --release --chip esp32s3 flash_images/app_gpib-server.bin
 ```
 
 ### Flash layout
